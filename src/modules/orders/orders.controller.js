@@ -170,6 +170,7 @@ async function createOrder(req, res) {
       giftWhatsapp,
       couponCode,
       referralCode,
+      renewalReference,
       items,
     } = req.body;
 
@@ -210,7 +211,27 @@ async function createOrder(req, res) {
     }
 
     const subtotal = validatedItems.reduce((sum, i) => sum + i.totalPrice, 0);
-    const { code: validatedCouponCode, discount } = await computeValidatedCoupon(couponCode, subtotal);
+    const { code: validatedCouponCode, discount: couponDiscount } = await computeValidatedCoupon(couponCode, subtotal);
+    let renewalDiscount = 0;
+    if (renewalReference) {
+      const ref = String(renewalReference).trim().toUpperCase();
+      const previous = await prisma.order.findUnique({
+        where: { reference: ref },
+        include: { payment: true, items: { select: { productSlug: true } } },
+      });
+      const paid = previous && (previous.payment?.status === "CONFIRMED" || ["CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED"].includes(previous.status));
+      const onlySubscriptions = previous?.items?.length && previous.items.every((item) => item.productSlug.startsWith("abonnement-"));
+      const subscriptions = paid && onlySubscriptions
+        ? await prisma.subscriptionOrder.findMany({ where: { sourceOrderRef: ref, status: "CONFIRMED" }, select: { expiresAt: true } })
+        : [];
+      const now = Date.now();
+      const eligible = subscriptions.some((sub) => sub.expiresAt && now - new Date(sub.expiresAt).getTime() <= 10 * 86400000);
+      if (!eligible || validatedItems.some((item) => !item.productSlug.startsWith("abonnement-"))) {
+        return res.status(400).json({ error: "Cette commande n’est pas éligible au réabonnement." });
+      }
+      renewalDiscount = Math.round((subtotal * 10) / 100);
+    }
+    const discount = couponDiscount + renewalDiscount;
     const hasPhysicalProduct = validatedItems.some((i) => !i.productSlug.startsWith("abonnement-"));
     const deliveryFee = await computeDeliveryFee(hasPhysicalProduct, city);
     const afterCoupon = subtotal - discount;
