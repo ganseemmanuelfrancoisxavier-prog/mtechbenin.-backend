@@ -254,6 +254,41 @@ async function createOrder(req, res) {
   }
 }
 
+async function checkRenewalEligibility(req, res) {
+  try {
+    const ref = String(req.params.ref || "").trim().toUpperCase();
+    const order = await prisma.order.findUnique({
+      where: { reference: ref },
+      include: { payment: true, items: { select: { productSlug: true } } },
+    });
+    const paid = order && (
+      order.payment?.status === "CONFIRMED" ||
+      ["CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED"].includes(order.status)
+    );
+    const hasSubscriptions = order?.items?.some((item) => item.productSlug.startsWith("abonnement-"));
+    if (!order || !paid || !hasSubscriptions) {
+      return res.json({ eligible: false, message: "Aucun abonnement éligible trouvé. Vous pouvez effectuer une nouvelle commande." });
+    }
+    const subscriptions = await prisma.subscriptionOrder.findMany({
+      where: { sourceOrderRef: ref, status: "CONFIRMED" },
+      select: { expiresAt: true },
+    });
+    const now = Date.now();
+    const eligible = subscriptions.some((sub) =>
+      sub.expiresAt && now - new Date(sub.expiresAt).getTime() <= 10 * 86400000
+    );
+    return res.json({
+      eligible,
+      message: eligible
+        ? "Réabonnement éligible : la réduction de 10 % sera appliquée."
+        : "Cette période d’abonnement est terminée depuis plus de 10 jours. Vous pouvez effectuer une nouvelle commande.",
+    });
+  } catch (err) {
+    logger.error("Erreur vérification réabonnement", { err: err.message });
+    return res.status(500).json({ error: "Vérification impossible pour le moment." });
+  }
+}
+
 async function getOrderByRef(req, res) {
   try {
     const commande = await prisma.order.findUnique({
