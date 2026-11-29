@@ -292,12 +292,14 @@ async function checkRenewalEligibility(req, res) {
     }
     const subscriptions = await prisma.subscriptionOrder.findMany({
       where: { sourceOrderRef: ref, status: "CONFIRMED" },
-      select: { expiresAt: true },
+      select: { expiresAt: true, plan: { select: { aVie: true } } },
     });
     const now = Date.now();
-    const eligible = subscriptions.some((sub) =>
-      sub.expiresAt && now - new Date(sub.expiresAt).getTime() <= 10 * 86400000
-    );
+    const eligible = subscriptions.some((sub) => {
+      if (sub.plan?.aVie) return true;
+      if (!sub.expiresAt) return false;
+      return now - new Date(sub.expiresAt).getTime() <= 10 * 86400000;
+    });
     return res.json({
       eligible,
       message: eligible
