@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const {
   createOrder,
+  checkRenewalEligibility,
   getOrderByRef,
   getAllOrders,
   updateStatus,
@@ -9,6 +10,7 @@ const {
 const { isAdmin } = require("../../middleware/auth");
 
 router.post("/", createOrder);
+router.get("/reabonnement/:ref", checkRenewalEligibility);
 router.get("/", isAdmin, getAllOrders);
 router.get("/:ref", getOrderByRef);
 router.patch("/:ref/status", isAdmin, updateStatus);
