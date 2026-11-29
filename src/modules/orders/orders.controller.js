@@ -153,6 +153,35 @@ async function computeFeeRate() {
   return (Number.isFinite(percent) ? percent : 0) / 100;
 }
 
+async function findEligibleRenewal(reference) {
+  const ref = String(reference || "").trim().toUpperCase();
+  if (!ref) return { eligible: false, order: null };
+
+  const order = await prisma.order.findUnique({
+    where: { reference: ref },
+    include: { payment: true, items: { select: { productSlug: true } } },
+  });
+  const paid = order && (
+    order.payment?.status === "CONFIRMED" ||
+    ["CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED"].includes(order.status)
+  );
+  const subscriptionOnly = order?.items?.length > 0 &&
+    order.items.every((item) => item.productSlug.startsWith("abonnement-"));
+  if (!order || !paid || !subscriptionOnly) return { eligible: false, order };
+
+  const subscriptions = await prisma.subscriptionOrder.findMany({
+    where: { sourceOrderRef: ref, status: "CONFIRMED" },
+    select: { expiresAt: true, plan: { select: { aVie: true } } },
+  });
+  const now = Date.now();
+  const eligible = subscriptions.some((sub) => {
+    if (sub.plan?.aVie) return true;
+    if (!sub.expiresAt) return false;
+    return now - new Date(sub.expiresAt).getTime() <= 10 * 86400000;
+  });
+  return { eligible, order, reference: ref };
+}
+
 async function createOrder(req, res) {
   try {
     const {
@@ -178,7 +207,13 @@ async function createOrder(req, res) {
     // fabriquée par le navigateur (`Math.random()` sur 5 chiffres) et le
     // serveur l'enregistrait telle quelle. Elle est désormais tirée ici, d'une
     // source cryptographique — voir utils/generateRef.js.
-    if (!guestName || !guestWhatsapp || !items?.length) {
+    const renewal = renewalReference ? await findEligibleRenewal(renewalReference) : null;
+    if (renewalReference && !renewal?.eligible) {
+      return res.status(400).json({ error: "Cette commande n’est pas éligible au réabonnement." });
+    }
+    const customerName = renewal?.order?.guestName || guestName;
+    const customerWhatsapp = renewal?.order?.guestWhatsapp || guestWhatsapp;
+    if (!customerName || !customerWhatsapp || !items?.length) {
       return res.status(400).json({ error: "Données manquantes" });
     }
     if (!guestEmail || !String(guestEmail).includes("@")) {
@@ -214,20 +249,8 @@ async function createOrder(req, res) {
     const { code: validatedCouponCode, discount: couponDiscount } = await computeValidatedCoupon(couponCode, subtotal);
     let renewalDiscount = 0;
     if (renewalReference) {
-      const ref = String(renewalReference).trim().toUpperCase();
-      const previous = await prisma.order.findUnique({
-        where: { reference: ref },
-        include: { payment: true, items: { select: { productSlug: true } } },
-      });
-      const paid = previous && (previous.payment?.status === "CONFIRMED" || ["CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED"].includes(previous.status));
-      const onlySubscriptions = previous?.items?.length && previous.items.every((item) => item.productSlug.startsWith("abonnement-"));
-      const subscriptions = paid && onlySubscriptions
-        ? await prisma.subscriptionOrder.findMany({ where: { sourceOrderRef: ref, status: "CONFIRMED" }, select: { expiresAt: true } })
-        : [];
-      const now = Date.now();
-      const eligible = subscriptions.some((sub) => sub.expiresAt && now - new Date(sub.expiresAt).getTime() <= 10 * 86400000);
-      if (!eligible || validatedItems.some((item) => !item.productSlug.startsWith("abonnement-"))) {
-        return res.status(400).json({ error: "Cette commande n’est pas éligible au réabonnement." });
+      if (validatedItems.some((item) => !item.productSlug.startsWith("abonnement-"))) {
+        return res.status(400).json({ error: "Le réabonnement ne concerne que les abonnements." });
       }
       renewalDiscount = Math.round((subtotal * 10) / 100);
     }
@@ -243,8 +266,8 @@ async function createOrder(req, res) {
     const order = await prisma.order.create({
       data: {
         reference: generateOrderRef(),
-        guestName,
-        guestWhatsapp,
+        guestName: customerName,
+        guestWhatsapp: customerWhatsapp,
         guestEmail: guestEmail || null,
         city,
         neighborhood: neighborhood || null,
@@ -277,34 +300,13 @@ async function createOrder(req, res) {
 
 async function checkRenewalEligibility(req, res) {
   try {
-    const ref = String(req.params.ref || "").trim().toUpperCase();
-    const order = await prisma.order.findUnique({
-      where: { reference: ref },
-      include: { payment: true, items: { select: { productSlug: true } } },
-    });
-    const paid = order && (
-      order.payment?.status === "CONFIRMED" ||
-      ["CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED"].includes(order.status)
-    );
-    const hasSubscriptions = order?.items?.some((item) => item.productSlug.startsWith("abonnement-"));
-    if (!order || !paid || !hasSubscriptions) {
-      return res.json({ eligible: false, message: "Aucun abonnement éligible trouvé. Vous pouvez effectuer une nouvelle commande." });
-    }
-    const subscriptions = await prisma.subscriptionOrder.findMany({
-      where: { sourceOrderRef: ref, status: "CONFIRMED" },
-      select: { expiresAt: true, plan: { select: { aVie: true } } },
-    });
-    const now = Date.now();
-    const eligible = subscriptions.some((sub) => {
-      if (sub.plan?.aVie) return true;
-      if (!sub.expiresAt) return false;
-      return now - new Date(sub.expiresAt).getTime() <= 10 * 86400000;
-    });
+    const result = await findEligibleRenewal(req.params.ref);
     return res.json({
-      eligible,
-      message: eligible
-        ? "Réabonnement éligible : la réduction de 10 % sera appliquée."
-        : "Cette période d’abonnement est terminée depuis plus de 10 jours. Vous pouvez effectuer une nouvelle commande.",
+      eligible: result.eligible,
+      customerName: result.eligible ? result.order.guestName : null,
+      message: result.eligible
+        ? "Votre ancien abonnement est éligible."
+        : "Aucun abonnement éligible trouvé. Vous pouvez effectuer une nouvelle commande.",
     });
   } catch (err) {
     logger.error("Erreur vérification réabonnement", { err: err.message });
