@@ -458,4 +458,4 @@ async function updateStatus(req, res) {
   }
 }
 
-module.exports = { createOrder, getOrderByRef, getAllOrders, updateStatus };
+module.exports = { createOrder, checkRenewalEligibility, getOrderByRef, getAllOrders, updateStatus };
