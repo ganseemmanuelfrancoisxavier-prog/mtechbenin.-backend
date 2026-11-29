@@ -304,6 +304,7 @@ async function checkRenewalEligibility(req, res) {
     return res.json({
       eligible: result.eligible,
       customerName: result.eligible ? result.order.guestName : null,
+      customerWhatsapp: result.eligible ? result.order.guestWhatsapp : null,
       message: result.eligible
         ? "Votre ancien abonnement est éligible."
         : "Aucun abonnement éligible trouvé. Vous pouvez effectuer une nouvelle commande.",
