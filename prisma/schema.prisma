@@ -508,6 +508,9 @@ model SubscriptionOrder {
   // Date à laquelle le rappel WhatsApp a été envoyé, suivie séparément pour
   // permettre de réessayer un canal sans dupliquer l'autre.
   reminderWhatsappSentAt DateTime?
+  // L'alerte WhatsApp au numéro admin est suivie séparément pour permettre
+  // une nouvelle tentative sans renvoyer le rappel déjà reçu par le client.
+  reminderAdminWhatsappSentAt DateTime?
 
   service     SubscriptionService @relation(fields: [serviceId], references: [id])
   plan        SubscriptionPlan    @relation(fields: [planId], references: [id])
