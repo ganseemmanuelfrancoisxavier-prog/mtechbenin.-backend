@@ -110,7 +110,13 @@ function expireDemain(expiresAt, now = new Date()) {
   return jour(expiresAt) === demain;
 }
 
-const INTERVALLE_MS = 6 * 3600 * 1000;
+function expireAujourdhui(expiresAt, now = new Date()) {
+  if (!dateValide(expiresAt) || !dateValide(now)) return false;
+  const jour = (d) => maintenantBenin(versDate(d)).toISOString().slice(0, 10);
+  return jour(expiresAt) === jour(now);
+}
+
+const INTERVALLE_MS = 60 * 60 * 1000;
 const INTERVALLE_NETTOYAGE_HISTORIQUE_MS = 15 * 60 * 1000;
 
 // Supprime les lignes de réserve attribuées aux abonnements arrivés à échéance.
@@ -179,15 +185,17 @@ async function envoyerRappelsDus(now = new Date()) {
   // La fenêtre large en base est volontairement grossière ; c'est
   // `expireDemain` qui tranche sur la date locale.
   const debut = new Date(now.getTime() - 24 * 3600 * 1000);
-  const fin = new Date(now.getTime() + 72 * 3600 * 1000);
+  const fin = new Date(now.getTime() + 24 * 3600 * 1000);
 
   const candidats = await prisma.subscriptionOrder.findMany({
     where: {
       status: "CONFIRMED",
       OR: [
         { reminderSentAt: null, clientEmail: { not: null } },
+        { reminderWhatsappSentAt: null, clientWhatsapp: { not: null } },
         {
-          reminderWhatsappSentAt: null,
+          reminderAdminWhatsappSentAt: null,
+          reminderWhatsappSentAt: { not: null },
           clientWhatsapp: { not: null },
         },
       ],
@@ -199,6 +207,7 @@ async function envoyerRappelsDus(now = new Date()) {
   let envoyes = 0;
   let emailsEnvoyes = 0;
   let whatsappEnvoyes = 0;
+  let alertesAdminEnvoyees = 0;
   let ignores = 0;
 
   for (const o of candidats) {
@@ -206,7 +215,7 @@ async function envoyerRappelsDus(now = new Date()) {
     // jamais interrompre la boucle : les clients suivants doivent quand même
     // recevoir leur rappel.
     try {
-      if (!expireDemain(o.expiresAt, now)) {
+      if (!expireAujourdhui(o.expiresAt, now)) {
         ignores++;
         continue;
       }
@@ -272,6 +281,7 @@ async function envoyerRappelsDus(now = new Date()) {
         }
       }
 
+      let whatsappClientEnvoye = false;
       if (o.clientWhatsapp && !o.reminderWhatsappSentAt) {
         const ok = await envoyerCanal("reminderWhatsappSentAt", () =>
           whatsapp.sendSubscriptionExpiryReminderWhatsapp({
@@ -281,6 +291,29 @@ async function envoyerRappelsDus(now = new Date()) {
         );
         if (ok) {
           whatsappEnvoyes++;
+          rappelEnvoye = true;
+          whatsappClientEnvoye = true;
+        }
+      }
+
+      // L'alerte admin suit l'envoi client et possède son propre marqueur :
+      // si l'envoi admin échoue, il sera retenté sans renvoyer au client.
+      if (
+        o.clientWhatsapp &&
+        !o.reminderAdminWhatsappSentAt &&
+        (o.reminderWhatsappSentAt || whatsappClientEnvoye)
+      ) {
+        const ok = await envoyerCanal("reminderAdminWhatsappSentAt", () =>
+          whatsapp.sendSubscriptionExpiryAlertToAdminWhatsapp({
+            clientName: o.clientName,
+            clientWhatsapp: o.clientWhatsapp,
+            serviceName: rappel.serviceName,
+            planLabel: rappel.planLabel,
+            expiresAt: o.expiresAt,
+          }),
+        );
+        if (ok) {
+          alertesAdminEnvoyees++;
           rappelEnvoye = true;
         }
       }
@@ -297,7 +330,7 @@ async function envoyerRappelsDus(now = new Date()) {
 
   if (envoyes > 0 || candidats.length > 0) {
     logger.info(
-      `Rappels d'expiration : ${emailsEnvoyes} e-mail(s), ${whatsappEnvoyes} WhatsApp sur ${candidats.length} candidat(s)`,
+      `Rappels d'expiration : ${emailsEnvoyes} e-mail(s), ${whatsappEnvoyes} WhatsApp client(s), ${alertesAdminEnvoyees} alerte(s) admin sur ${candidats.length} candidat(s)`,
     );
   }
   return {
@@ -305,6 +338,7 @@ async function envoyerRappelsDus(now = new Date()) {
     envoyes,
     emailsEnvoyes,
     whatsappEnvoyes,
+    alertesAdminEnvoyees,
     ignores,
   };
 }
@@ -331,7 +365,7 @@ function demarrerRappels() {
   nettoyer();
   setInterval(passer, INTERVALLE_MS);
   setInterval(nettoyer, INTERVALLE_NETTOYAGE_HISTORIQUE_MS);
-  logger.info("⏰ Rappels d'expiration actifs — vérification toutes les 6 h, envoi entre 7 h et 21 h");
+  logger.info("⏰ Rappels d'expiration actifs — vérification toutes les heures, envoi entre 7 h et 21 h");
 }
 
 module.exports = {
@@ -340,6 +374,7 @@ module.exports = {
   maintenantBenin,
   estDansLaFenetreDEnvoi,
   expireDemain,
+  expireAujourdhui,
   DECALAGE_BENIN_H,
   HEURE_MIN,
   HEURE_MAX,
