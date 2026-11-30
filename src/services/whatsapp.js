@@ -462,17 +462,45 @@ async function sendSubscriptionExpiryReminderWhatsapp({
     ? `${frontendUrl}/abonnements/${encodeURIComponent(serviceSlug)}`
     : `${frontendUrl}/abonnements`;
 
-  const message = assembler([
-    ENTETE,
-    `Bonjour ${String(clientName || "").trim() || "cher client"},`,
-    `Votre abonnement ${serviceName}${planLabel ? ` — formule ${planLabel}` : ""} expire le *${dateFr}*.`,
-    `Sans renouvellement d'ici là, votre accès sera interrompu à cette date.`,
-    `Renouvelez dès maintenant : ${lien}`,
-    ` `,
-    SIGNATURE,
-  ]);
+  const message = [
+    "Bonjour !",
+    "Votre abonnement expire dans quelques heures. Renouvelez dès maintenant et profitez de *10 % de réduction* sur votre prochain abonnement.",
+    "Merci pour votre fidélité !",
+    "L’équipe *MTECHBENIN*.",
+  ].join("\n\n");
 
   return sendMessage(clientWhatsapp, message);
+}
+
+async function sendSubscriptionExpiryAlertToAdminWhatsapp({
+  clientName,
+  clientWhatsapp,
+  serviceName,
+  planLabel,
+  expiresAt,
+}) {
+  const vendorPhone = process.env.VENDOR_WHATSAPP_NUMBER;
+  if (!vendorPhone) return false;
+
+  const date = expiresAt instanceof Date ? expiresAt : new Date(expiresAt);
+  const dateFr = Number.isNaN(date.getTime())
+    ? "aujourd’hui"
+    : new Intl.DateTimeFormat("fr-FR", {
+        timeZone: "Africa/Porto-Novo",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(date);
+  const abonnement = `${serviceName || "Abonnement"}${planLabel ? ` — ${planLabel}` : ""}`;
+  const message = [
+    "🔔 *ABONNEMENT QUI SE TERMINE AUJOURD’HUI*",
+    `Client : ${String(clientName || "Nom inconnu").trim()}`,
+    `WhatsApp : ${clientWhatsapp || "Non renseigné"}`,
+    `Abonnement : ${abonnement}`,
+    `Date de fin : ${dateFr}`,
+  ].join("\n");
+
+  return sendMessage(vendorPhone, message);
 }
 
 // ── OTP → CLIENT ──────────────────────────────────────────────────────────────
@@ -871,6 +899,7 @@ module.exports = {
   sendLinkAccessNotifToAdmin,
   sendLinkAccess,
   sendSubscriptionExpiryReminderWhatsapp,
+  sendSubscriptionExpiryAlertToAdminWhatsapp,
   sendOTPToClient,
   sendOTPFallbackToBuyer,
   sendOTPUndeliveredToAdmin,
