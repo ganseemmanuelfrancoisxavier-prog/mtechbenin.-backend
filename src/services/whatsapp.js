@@ -431,36 +431,8 @@ async function sendLinkAccess({ clientWhatsapp, clientName, serviceName, link, i
 }
 
 // ── Rappel d'expiration abonnement → CLIENT ────────────────────────────────
-async function sendSubscriptionExpiryReminderWhatsapp({
-  clientWhatsapp,
-  clientName,
-  serviceName,
-  planLabel,
-  expiresAt,
-  serviceSlug,
-}) {
+async function sendSubscriptionExpiryReminderWhatsapp({ clientWhatsapp }) {
   if (!clientWhatsapp) return false;
-
-  const date = expiresAt instanceof Date ? expiresAt : new Date(expiresAt);
-  if (Number.isNaN(date.getTime())) {
-    logger.warn("Rappel WhatsApp d'expiration ignoré — date illisible", {
-      serviceName,
-    });
-    return false;
-  }
-
-  const dateFr = new Intl.DateTimeFormat("fr-FR", {
-    timeZone: "Africa/Porto-Novo",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date);
-  const frontendUrl = String(
-    process.env.FRONTEND_URL || "https://mtechbenin.com",
-  ).replace(/\/+$/, "");
-  const lien = serviceSlug
-    ? `${frontendUrl}/abonnements/${encodeURIComponent(serviceSlug)}`
-    : `${frontendUrl}/abonnements`;
 
   const message = [
     "Bonjour !",
