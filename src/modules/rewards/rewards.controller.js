@@ -35,14 +35,16 @@ async function demanderRetrait(req, res) {
 async function listerRetraitsAdmin(req, res) {
   try {
     const status = String(req.query.status || "").toUpperCase();
-    const where = ["REQUESTED", "PAID", "REJECTED"].includes(status) ? { status } : {};
+    const where = status === "TRANSFERRED"
+      ? { status: { in: ["TRANSFERRED", "PAID"] } }
+      : ["REQUESTED", "PAID", "REJECTED"].includes(status) ? { status } : {};
     const withdrawals = await prisma.withdrawalRequest.findMany({ where, include: { client: { select: { name: true } } }, orderBy: { requestedAt: "desc" }, take: 200 });
     return res.json({ withdrawals });
   } catch (err) { logger.error("Admin rewards withdrawals", { err: err.message }); return res.status(500).json({ error: "Impossible de charger les retraits." }); }
 }
 async function traiterRetraitAdmin(req, res) {
   const status = String(req.body && req.body.status || "").toUpperCase();
-  if (!["PAID", "REJECTED"].includes(status)) return res.status(400).json({ error: "Statut invalide." });
+  if (!["TRANSFERRED", "PAID", "REJECTED"].includes(status)) return res.status(400).json({ error: "Statut invalide." });
   const adminNote = String(req.body && req.body.adminNote || "").trim().slice(0, 500) || null;
   try {
     const result = await prisma.$transaction(async tx => {
@@ -83,7 +85,7 @@ async function listerRecompensesAdmin(req, res) {
     const balances = mapSums(ledger), earnings = mapSums(earned);
     const paid = new Map(), pending = new Map();
     for (const row of withdrawals) {
-      if (row.status === "PAID") paid.set(row.clientWhatsapp, row._sum.amount || 0);
+      if (["PAID", "TRANSFERRED"].includes(row.status)) paid.set(row.clientWhatsapp, (paid.get(row.clientWhatsapp) || 0) + (row._sum.amount || 0));
       if (row.status === "REQUESTED") pending.set(row.clientWhatsapp, row._sum.amount || 0);
     }
     const rows = clients.map((client) => {
