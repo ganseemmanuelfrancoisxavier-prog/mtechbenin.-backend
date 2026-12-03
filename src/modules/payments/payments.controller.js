@@ -354,10 +354,21 @@ async function fedapayWebhook(req, res) {
       },
     });
 
+    const commandeUniquementAbonnements =
+      order.items.length > 0 &&
+      order.items.every((item) => item.productSlug?.startsWith("abonnement-"));
+
     await prisma.order.update({
       where: { id: order.id },
-      data: { status: "PREPARING", paymentId: payment.id },
+      data: {
+        status: commandeUniquementAbonnements ? "DELIVERED" : "PREPARING",
+        paymentId: payment.id,
+      },
     });
+
+    if (commandeUniquementAbonnements) {
+      logger.info(`Commande d'abonnement ${order.reference} marquée livrée après confirmation du paiement`);
+    }
 
     if (order.couponCode) {
       await prisma.coupon
