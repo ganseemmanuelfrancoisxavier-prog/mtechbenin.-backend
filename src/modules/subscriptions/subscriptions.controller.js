@@ -489,7 +489,7 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
   });
   if (!plan) {
     logger.warn("Plan abonnement introuvable pour item panier", { planId });
-    return;
+    return false;
   }
 
   const isGift = !!(order.isGift && order.giftWhatsapp);
@@ -627,7 +627,7 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
         ref: order.reference || null,
         clientWhatsapp: order.guestWhatsapp,
       });
-      return;
+      return false;
     }
 
     const { occupation, profil, compte, raison } = await revendiquerPlace({
@@ -654,7 +654,7 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
           clientName: order.guestName,
           clientWhatsapp: order.guestWhatsapp,
         });
-        return;
+        return false;
       }
       await whatsapp.sendSubscriptionStockPendingToClient({
         clientWhatsapp: order.guestWhatsapp,
@@ -672,14 +672,23 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
             ? "Le compte a atteint son plafond de flux simultanés — ajouter un compte."
             : "Tous les profils sont pleins — ajouter un profil ou augmenter une capacité.",
       });
-      return;
+      return false;
     }
 
     const account = { ...profil, email: compte.email, passwordEncrypted: compte.passwordEncrypted };
 
     const credentials = dechiffrerIdentifiants(account);
+    if (!credentials.email || !credentials.password) {
+      logger.warn("Identifiants incomplets — commande abonnement maintenue en préparation", {
+        planId,
+        orderRef: order.reference,
+        erreur: credentials.erreurDechiffrement || null,
+      });
+      return false;
+    }
 
-    // Envoi au destinataire (cadeau ou acheteur)
+    // Le statut de suivi ne passe à « Livrée » que si un canal a accepté
+    // l'envoi des informations complètes au client ou au destinataire du cadeau.
     const sent = await whatsapp.sendSubscriptionCredentials({
       clientWhatsapp: recipientWhatsapp,
       clientName: recipientName,
@@ -687,28 +696,30 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
       credentials,
     });
 
-    // Fallback : si cadeau et destinataire injoignable → envoie à l'acheteur
+    // Fallback cadeau : si le destinataire n'est pas joignable, on tente l'acheteur.
+    let fallbackSent = false;
     if (isGift && !sent) {
-      logger.warn("Envoi cadeau échoué — fallback acheteur", {
+      logger.warn("Credentials cadeau — destinataire injoignable, fallback acheteur", {
         recipientWhatsapp,
         buyerWhatsapp: order.guestWhatsapp,
       });
-      await whatsapp.sendSubscriptionCredentialsFallback({
+      fallbackSent = await whatsapp.sendSubscriptionCredentialsFallback({
         clientWhatsapp: order.guestWhatsapp,
         clientName: order.guestName,
         recipientName,
         serviceName: plan.service.name,
         credentials,
-      });
+      }).catch(() => false);
     }
 
-    await emailSvc.sendSubscriptionCredentials({
+    const emailSent = await emailSvc.sendSubscriptionCredentials({
       clientEmail: order.guestEmail,
       clientName: order.guestName,
       serviceName: plan.service.name,
       serviceSlug: plan.service.slug,
       credentials,
-    }).catch(() => {});
+    }).catch(() => false);
+    const informationsEnvoyees = Boolean(sent || fallbackSent || emailSent);
 
     await whatsapp.sendSubscriptionNotifToAdmin({
       clientName: order.guestName,
@@ -716,12 +727,22 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
       serviceName: plan.service.name,
       planDescription,
       amount: order.total,
-    });
-
-    logger.info(
-      `✅ Abonnement ${plan.service.name} attribué — destinataire: ${recipientWhatsapp}` +
-        (subOrder ? ` (commande ${subOrder.id} ↔ compte ${account.email}/${account.profile})` : ""),
+    }).catch((err) =>
+      logger.warn("Notification admin abonnement non envoyée", { planId, err: err.message }),
     );
+
+    if (!informationsEnvoyees) {
+      logger.warn("Aucun canal n'a envoyé les informations d'abonnement", {
+        planId,
+        orderRef: order.reference,
+      });
+    } else {
+      logger.info(
+        `✅ Informations abonnement envoyées — ${plan.service.name}, destinataire: ${recipientWhatsapp}` +
+          (subOrder ? ` (commande ${subOrder.id})` : ""),
+      );
+    }
+    return informationsEnvoyees;
 
   } else if (plan.service.category === "link_access") {
     // Réserve garnie : un lien est attribué et envoyé tout seul. Réserve vide :
@@ -911,16 +932,21 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
         giftName: isGift ? recipientName : null,
         giftWhatsapp: isGift ? recipientWhatsapp : null,
         lienDejaEnvoye: statut === "envoyé",
-      });
+      }).catch((err) =>
+        logger.warn("Notification admin accès non envoyée", { planId, err: err.message }),
+      );
     }
 
+    const informationsEnvoyees = statut === "envoyé";
     logger.info(
-      `✅ Commande link_access (cadeau: ${isGift}) — ` +
-        (lienReserve
-          ? `lien attribué automatiquement, statut ${statut}`
-          : "réserve vide, en attente d'action admin"),
+      informationsEnvoyees
+        ? `✅ Informations link_access envoyées — commande ${order.reference}`
+        : `Commande link_access en attente d'envoi — commande ${order.reference}`,
     );
+    return informationsEnvoyees;
   }
+
+  return false;
 }
 
 // ── ADMIN — Commandes ─────────────────────────────────────────────────────────
