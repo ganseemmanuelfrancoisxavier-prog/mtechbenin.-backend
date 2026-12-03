@@ -13,6 +13,11 @@ async function avancerCommandesEnLivraison(maintenant = new Date()) {
       status: "PREPARING",
       updatedAt: { lte: avant },
       payment: { is: { status: "CONFIRMED" } },
+      items: {
+        some: {
+          productSlug: { not: { startsWith: "abonnement-" } },
+        },
+      },
     },
     data: { status: "SHIPPED" },
   });
@@ -30,6 +35,11 @@ async function livrerCommandesApresDelai(maintenant = new Date()) {
       status: "SHIPPED",
       updatedAt: { lte: avant },
       payment: { is: { status: "CONFIRMED" } },
+      items: {
+        some: {
+          productSlug: { not: { startsWith: "abonnement-" } },
+        },
+      },
     },
     data: { status: "DELIVERED" },
   });
