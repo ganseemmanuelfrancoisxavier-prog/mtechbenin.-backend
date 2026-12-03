@@ -360,15 +360,8 @@ async function fedapayWebhook(req, res) {
 
     await prisma.order.update({
       where: { id: order.id },
-      data: {
-        status: commandeUniquementAbonnements ? "DELIVERED" : "PREPARING",
-        paymentId: payment.id,
-      },
+      data: { status: "PREPARING", paymentId: payment.id },
     });
-
-    if (commandeUniquementAbonnements) {
-      logger.info(`Commande d'abonnement ${order.reference} marquée livrée après confirmation du paiement`);
-    }
 
     if (order.couponCode) {
       await prisma.coupon
@@ -451,16 +444,41 @@ async function fedapayWebhook(req, res) {
     const subscriptionItems = order.items.filter((item) =>
       item.productSlug.startsWith("abonnement-"),
     );
+    let informationsAbonnementEnvoyees = true;
     if (subscriptionItems.length > 0) {
       const { assignSubscriptionFromOrderItem } = require("../subscriptions/subscriptions.controller");
       for (const item of subscriptionItems) {
         const planId = item.productSlug.replace("abonnement-", "");
-        await assignSubscriptionFromOrderItem({ planId, order, paidAt: payment.paidAt }).catch((err) =>
+        const envoye = await assignSubscriptionFromOrderItem({
+          planId,
+          order,
+          paidAt: payment.paidAt,
+        }).catch((err) => {
           logger.warn("Erreur assignation abonnement item", {
             planId,
             err: err.message,
-          }),
-        );
+          });
+          return false;
+        });
+        if (envoye !== true) informationsAbonnementEnvoyees = false;
+      }
+    }
+
+    if (commandeUniquementAbonnements && subscriptionItems.length > 0) {
+      const statut = informationsAbonnementEnvoyees ? "DELIVERED" : "PREPARING";
+      const miseAJour = await prisma.order.updateMany({
+        where: { id: order.id, status: "PREPARING" },
+        data: { status: statut },
+      });
+
+      if (statut === "DELIVERED" && miseAJour.count === 1) {
+        logger.info("Commande d'abonnement marquée livrée après envoi des informations", {
+          orderRef: order.reference,
+        });
+      } else if (statut === "PREPARING") {
+        logger.info("Commande d'abonnement maintenue en préparation — informations non envoyées", {
+          orderRef: order.reference,
+        });
       }
     }
 
