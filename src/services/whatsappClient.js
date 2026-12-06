@@ -462,6 +462,7 @@ async function initialiserWhatsApp() {
       useMultiFileAuthState,
       DisconnectReason,
       fetchLatestBaileysVersion,
+      fetchLatestWaWebVersion,
     } = await getBaileys();
 
     await loadSessionFromDb();
@@ -473,10 +474,22 @@ async function initialiserWhatsApp() {
     const { state, saveCreds } =
       await useMultiFileAuthState(SESSION_PATH);
 
-    const { version } = await fetchLatestBaileysVersion();
+    // WhatsApp peut refuser avec le code 405 la version publiée par Baileys
+    // avant même d'envoyer l'événement QR. Lire d'abord la version Web courante.
+    const versionWeb = await fetchLatestWaWebVersion();
+    let version = versionWeb.version;
+    let sourceVersion = "WhatsApp Web";
+    if (versionWeb.error) {
+      const versionBaileys = await fetchLatestBaileysVersion();
+      version = versionBaileys.version;
+      sourceVersion = "Baileys (repli)";
+      logger.warn("Version WhatsApp Web inaccessible; utilisation du repli Baileys", {
+        err: versionWeb.error.message || String(versionWeb.error),
+      });
+    }
 
     logger.info(
-      `Baileys version WA : ${version.join(".")}`
+      `Version WA : ${version.join(".")} (source : ${sourceVersion})`
     );
 
     const activeSocket = makeWASocket({
