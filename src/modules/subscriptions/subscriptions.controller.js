@@ -815,10 +815,11 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
           })
           .catch(() => false);
 
-        // La photo commune à l'offre accompagne le lien dans le même message
-        // WhatsApp ; aucun e-mail séparé ne doit envoyer un second lien.
+        // Envoie le même lien par e-mail en plus de WhatsApp. Le retour
+        // positif de WhatsApp confirme sa prise en charge par le serveur,
+        // pas sa réception sur le téléphone ; l'e-mail fournit un second canal.
         const emailOk =
-          order.guestEmail && !isGift && !plan.linkImageUrl
+          order.guestEmail && !isGift
             ? await emailSvc
                 .sendLinkAccess({
                   clientEmail: order.guestEmail,
@@ -3409,7 +3410,7 @@ async function sendLinkToClient(req, res) {
       })
       .catch(() => false);
 
-    const emailOk = client.email && !imageUrl
+    const emailOk = client.email
       ? await emailSvc
           .sendLinkAccess({
             clientEmail: client.email,
