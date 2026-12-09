@@ -9,12 +9,13 @@ function publicGroup(pathname, query) {
     if (query.includeInactive === "true" || query.active === "false" || query.search) return null;
     return "products";
   }
+  if (pathname !== "/products/search" && /^\\/products\\/[^/]+$/.test(pathname)) return "products";
   if (pathname === "/categories" && query.includeInactive !== "true") return "categories";
   if (pathname === "/hero") return "hero";
   if (pathname === "/ads") return "ads";
   if (pathname === "/client-media") return "client-media";
   if (pathname === "/subscriptions") return "subscriptions";
-  if (pathname === "/reviews/featured") return "reviews";
+  if (pathname === "/reviews/featured" || /^\\/reviews\\/[^/]+$/.test(pathname)) return "reviews";
   if (pathname === "/settings/public") return "settings";
   if (pathname === "/faq") return "faq";
   return null;
