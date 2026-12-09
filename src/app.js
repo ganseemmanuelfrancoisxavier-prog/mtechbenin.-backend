@@ -32,6 +32,7 @@ function jetonQrValide(jeton) {
 }
 const { apiLimiter, qrLimiter } = require("./middleware/rateLimiter");
 const { errorHandler } = require("./middleware/errorHandler");
+const publicApiCache = require("./middleware/publicApiCache");
 const {
   initWhatsApp,
   isConnected,
@@ -125,6 +126,9 @@ app.use("/api", (req, res, next) => {
   }
   return apiLimiter(req, res, next);
 });
+
+// Réutilise les réponses publiques chaudes en mémoire avant de solliciter PostgreSQL.
+app.use("/api", publicApiCache);
 
 // ── Body parsers — exclut /api/payments/webhook ───────────────────────────────
 // La route webhook gère son propre express.raw() dans payments.routes.js
