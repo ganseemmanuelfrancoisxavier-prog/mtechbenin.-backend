@@ -103,9 +103,10 @@ model Category {
   label     String
   icon      String?
   sortOrder Int       @default(0)
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  products  Product[]
+  active        Boolean   @default(true)
+  subcategories Json?
+  createdAt     DateTime  @default(now())
+  products      Product[]
 }
 
 model Product {
@@ -113,6 +114,7 @@ model Product {
   name         String
   slug         String               @unique
   categorySlug String
+  subcategory  String?
   price        Int
   comparePrice Int?
   stock        Int                  @default(0)

@@ -162,7 +162,7 @@ async function getProductBySlug(req, res) {
 function sanitizeProductData(body) {
   const {
     name, slug, description, price, comparePrice, stock,
-    categorySlug, images, videoUrl, featured, active, status, specs,
+    categorySlug, subcategory, images, videoUrl, featured, active, status, specs,
   } = body;
   return {
     ...(name !== undefined && { name }),
@@ -173,6 +173,7 @@ function sanitizeProductData(body) {
     ...(stock !== undefined && { stock: Number(stock) }),
     ...(status !== undefined && { status }),
     ...(categorySlug !== undefined && { categorySlug }),
+    ...(subcategory !== undefined && { subcategory: subcategory || null }),
     ...(images !== undefined && { images }),
     ...(videoUrl !== undefined && { videoUrl: videoUrl || null }),
     ...(featured !== undefined && { featured: Boolean(featured) }),
