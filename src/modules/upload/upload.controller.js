@@ -7,6 +7,7 @@ const DOSSIERS_UPLOAD = new Set([
   "mtechbenin/ads",
   "mtechbenin/clients",
   "mtechbenin/subscriptions",
+  "mtechbenin/repairs/iphones",
 ]);
 
 async function createUploadSignature(req, res) {
