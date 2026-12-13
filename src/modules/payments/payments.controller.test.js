@@ -27,6 +27,8 @@ const appels = {
   paymentCreate: 0,
   orderUpdate: 0,
 };
+let commandeCheckout = null;
+let transactionCreee = null;
 
 // Commande produit PENDING innocente, dont le total tombe pile dans la
 // fenêtre ±500 F du paiement de réparation. C'est elle que l'ancien code
@@ -56,12 +58,14 @@ require.cache[prismaPath] = {
         appels.paymentCreate += 1;
         return { id: "payment-fake", ...data };
       },
+      update: async ({ data }) => ({ id: "payment-fake", ...data }),
     },
     order: {
       // `orderRef` n'est jamais fourni dans ce test (repairRef seul est
       // envoyé) : cette méthode ne doit être appelée par AUCUN chemin qui
       // designe explicitement une réparation.
       findFirst: async () => null,
+      findUnique: async () => commandeCheckout,
       findMany: async () => {
         appels.orderFindMany += 1;
         // Le repli par montant : s'il est atteint, il retrouve la commande
@@ -102,7 +106,30 @@ function stubService(path) {
 stubService(whatsappPath);
 stubService(emailPath);
 
-const { fedapayWebhook } = require("./payments.controller");
+const fedapayPath = require.resolve("fedapay");
+require.cache[fedapayPath] = {
+  id: fedapayPath,
+  filename: fedapayPath,
+  loaded: true,
+  exports: {
+    FedaPay: { setApiKey() {}, setEnvironment() {} },
+    Transaction: {
+      create: async (data) => {
+        transactionCreee = {
+          ...data,
+          id: "tx-mtech-test",
+          status: "pending",
+          generateToken: async () => ({ token: "test-token", url: "https://checkout.fedapay.com/test" }),
+          sendNowWithToken: async () => {},
+        };
+        return transactionCreee;
+      },
+      retrieve: async () => transactionCreee,
+    },
+  },
+};
+
+const { fedapayWebhook, getPaymentMethods, createCheckoutPayment } = require("./payments.controller");
 
 function fakeRes() {
   return {
@@ -111,7 +138,66 @@ function fakeRes() {
   };
 }
 
+test("MTECH PAY ne propose que les moyens autorisés, avec les quatre choix activés par défaut", () => {
+  const saved = process.env.FEDAPAY_ENABLED_METHODS;
+  delete process.env.FEDAPAY_ENABLED_METHODS;
+  const res = {
+    body: null,
+    json(body) { this.body = body; return this; },
+  };
+  getPaymentMethods({}, res);
+  assert.deepStrictEqual(res.body.methods.map((method) => method.id), ["mtn_open", "moov", "sbin", "card"]);
+  if (saved === undefined) delete process.env.FEDAPAY_ENABLED_METHODS;
+  else process.env.FEDAPAY_ENABLED_METHODS = saved;
+});
+
+test("MTECH PAY démarre le paiement au montant calculé depuis la commande serveur", async () => {
+  const saved = {
+    secret: process.env.FEDAPAY_SECRET_KEY,
+    environment: process.env.FEDAPAY_ENV,
+    enabled: process.env.FEDAPAY_ENABLED_METHODS,
+    frontend: process.env.FRONTEND_URL,
+  };
+  process.env.FEDAPAY_SECRET_KEY = "sk_sandbox_test";
+  process.env.FEDAPAY_ENV = "sandbox";
+  process.env.FEDAPAY_ENABLED_METHODS = "mtn_open";
+  process.env.FRONTEND_URL = "https://mtechbenin.example";
+  commandeCheckout = {
+    id: "order-checkout-test",
+    reference: "MTECH-2026-TESTREF1",
+    status: "PENDING",
+    total: 2700,
+    feeAmount: 200,
+    guestName: "Client Test",
+    guestWhatsapp: "+22997000000",
+    guestEmail: "client@example.com",
+    payment: null,
+  };
+  transactionCreee = null;
+  const res = {
+    code: 200,
+    body: null,
+    status(code) { this.code = code; return this; },
+    json(body) { this.body = body; return this; },
+  };
+  await createCheckoutPayment({ body: { orderRef: commandeCheckout.reference, method: "mtn_open", amount: 1 } }, res);
+  assert.strictEqual(res.code, 202);
+  assert.strictEqual(transactionCreee.amount, 2500);
+  assert.strictEqual(transactionCreee.customer.phone_number.number, "97000000");
+  assert.strictEqual(transactionCreee.custom_metadata.orderRef, commandeCheckout.reference);
+  for (const [key, value] of Object.entries(saved)) {
+    const envKey = { secret: "FEDAPAY_SECRET_KEY", environment: "FEDAPAY_ENV", enabled: "FEDAPAY_ENABLED_METHODS", frontend: "FRONTEND_URL" }[key];
+    if (value === undefined) delete process.env[envKey];
+    else process.env[envKey] = value;
+  }
+  commandeCheckout = null;
+  transactionCreee = null;
+});
+
 test("webhook FedaPay : un repairRef introuvable ne confirme aucune commande produit", async () => {
+  appels.orderFindMany = 0;
+  appels.paymentCreate = 0;
+  appels.orderUpdate = 0;
   const event = {
     name: "transaction.approved",
     entity: {

@@ -5,6 +5,193 @@ const logger = require("../../utils/logger");
 const crypto = require("crypto");
 const { choisirParMontant } = require("./matching");
 const { enregistrerRecompensesPaiement } = require("../rewards/rewards.service");
+const { FedaPay, Transaction } = require("fedapay");
+
+const PAYMENT_METHODS = [
+  { id: "mtn_open", label: "MTN Mobile Money", kind: "mobile_money", country: "BJ" },
+  { id: "moov", label: "Moov Money", kind: "mobile_money", country: "BJ" },
+  { id: "sbin", label: "Celtiis Cash", kind: "mobile_money", country: "BJ" },
+  { id: "card", label: "Visa · Mastercard", kind: "hosted_card", country: null },
+];
+const DEFAULT_ENABLED_METHODS = "mtn_open,moov,sbin,card";
+
+function fedapayEnabledMethods() {
+  const raw = process.env.FEDAPAY_ENABLED_METHODS ?? DEFAULT_ENABLED_METHODS;
+  const configured = new Set(String(raw).split(",").map((method) => method.trim().toLowerCase()).filter(Boolean));
+  return PAYMENT_METHODS.filter((method) => configured.has(method.id));
+}
+
+function configureFedaPay() {
+  if (!process.env.FEDAPAY_SECRET_KEY) throw new Error("FEDAPAY_SECRET_KEY absent");
+  const environment = String(process.env.FEDAPAY_ENV || "sandbox").toLowerCase();
+  if (!["sandbox", "live"].includes(environment)) throw new Error("FEDAPAY_ENV invalide");
+  FedaPay.setApiKey(process.env.FEDAPAY_SECRET_KEY);
+  FedaPay.setEnvironment(environment);
+}
+
+function parseCustomerPhone(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("229")) return { number: digits.slice(3), country: "BJ", isBenin: true };
+  return { number: digits, country: null, isBenin: false };
+}
+
+function hostedCheckoutUrl(tokenObject) {
+  const parsed = new URL(String(tokenObject?.url || ""));
+  if (parsed.protocol !== "https:" || !(parsed.hostname === "fedapay.com" || parsed.hostname.endsWith(".fedapay.com"))) {
+    throw new Error("Lien de paiement FedaPay invalide");
+  }
+  return parsed.toString();
+}
+
+function appendPaymentEvent(rawData, event) {
+  const previous = rawData && typeof rawData === "object" && !Array.isArray(rawData) ? rawData : {};
+  const events = Array.isArray(previous.events) ? previous.events : [];
+  return { ...previous, ...event, events: [...events, event].slice(-20) };
+}
+
+function getPaymentMethods(_req, res) {
+  return res.json({ methods: fedapayEnabledMethods() });
+}
+
+async function createCheckoutPayment(req, res) {
+  const orderRef = String(req.body?.orderRef || "").trim();
+  const methodId = String(req.body?.method || "").trim().toLowerCase();
+  const method = fedapayEnabledMethods().find((candidate) => candidate.id === methodId);
+  if (!orderRef || orderRef.length > 40 || !method) {
+    return res.status(400).json({ error: "Moyen de paiement ou référence invalide." });
+  }
+
+  try {
+    configureFedaPay();
+    const order = await prisma.order.findUnique({ where: { reference: orderRef }, include: { payment: true } });
+    if (!order) return res.status(404).json({ error: "Commande introuvable." });
+    if (order.status !== "PENDING") return res.status(409).json({ error: "Cette commande ne peut plus être payée." });
+
+    const amount = order.total - (order.feeAmount || 0);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return res.status(400).json({ error: "Montant de commande invalide." });
+
+    const phone = parseCustomerPhone(order.guestWhatsapp);
+    if (method.kind === "mobile_money" && !phone.isBenin) {
+      return res.status(400).json({ error: "Ce moyen mobile money est disponible pour un numéro béninois." });
+    }
+
+    let existingPayment = order.payment;
+    if (existingPayment?.status === "CONFIRMED") return res.status(409).json({ error: "Cette commande est déjà payée." });
+    if (existingPayment?.status === "PENDING") {
+      if (existingPayment.method === "card") {
+        const previousTransaction = await Transaction.retrieve(existingPayment.fedapayTxId);
+        const previousStatus = String(previousTransaction.status || "").toLowerCase();
+        if (["approved", "transferred"].includes(previousStatus)) {
+          return res.json({ status: "VERIFYING", transactionId: existingPayment.fedapayTxId });
+        }
+        if (["declined", "canceled"].includes(previousStatus)) {
+          existingPayment = await prisma.payment.update({
+            where: { fedapayTxId: existingPayment.fedapayTxId },
+            data: { status: "FAILED", rawData: appendPaymentEvent(existingPayment.rawData, { source: "mtech_pay", providerStatus: previousStatus, recordedAt: new Date().toISOString() }) },
+          });
+        } else {
+          const resumedToken = await previousTransaction.generateToken();
+          return res.json({ status: "PENDING", transactionId: existingPayment.fedapayTxId, checkoutUrl: hostedCheckoutUrl(resumedToken) });
+        }
+      } else {
+        return res.json({ status: "PENDING", transactionId: existingPayment.fedapayTxId });
+      }
+    }
+
+    const [firstname, ...lastnameParts] = String(order.guestName || "Client").trim().split(/\s+/);
+    const customer = {
+      firstname: firstname || "Client",
+      lastname: lastnameParts.join(" ") || firstname || "Client",
+      phone_number: { number: phone.number, country: phone.country || "BJ" },
+      ...(order.guestEmail ? { email: order.guestEmail } : {}),
+    };
+    const frontendUrl = String(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
+    const callback = new URL(`${frontendUrl}/checkout`);
+    callback.searchParams.set("orderRef", order.reference);
+    const transaction = await Transaction.create({
+      description: `Commande MTECHBENIN ${order.reference}`,
+      amount,
+      currency: { iso: "XOF" },
+      callback_url: callback.toString(),
+      customer,
+      custom_metadata: { orderRef: order.reference, source: "mtech_pay", method: method.id },
+    });
+    const transactionId = String(transaction.id || "");
+    if (!transactionId) throw new Error("FedaPay n’a pas retourné d’identifiant de transaction");
+
+    const paymentData = {
+      fedapayTxId: transactionId,
+      amount,
+      method: method.id,
+      status: "PENDING",
+      rawData: appendPaymentEvent(existingPayment?.rawData, { source: "mtech_pay", providerStatus: transaction.status || "pending", transactionId, method: method.id, recordedAt: new Date().toISOString() }),
+      orderId: order.id,
+    };
+    let payment;
+    try {
+      payment = existingPayment
+        ? await prisma.payment.update({ where: { id: existingPayment.id }, data: paymentData })
+        : await prisma.payment.create({ data: paymentData });
+    } catch (err) {
+      if (err.code === "P2002") {
+        const raced = await prisma.payment.findUnique({ where: { orderId: order.id } });
+        if (raced) return res.json({ status: raced.status, transactionId: raced.fedapayTxId });
+      }
+      throw err;
+    }
+    if (!payment) throw new Error("Impossible d’enregistrer le paiement");
+
+    const tokenObject = await transaction.generateToken();
+    if (method.kind === "hosted_card") {
+      return res.json({ status: "PENDING", transactionId, checkoutUrl: hostedCheckoutUrl(tokenObject) });
+    }
+    await transaction.sendNowWithToken(method.id, tokenObject.token);
+    return res.status(202).json({ status: "PENDING", transactionId });
+  } catch (err) {
+    logger.error("Initialisation MTECH PAY échouée", { err: err.message, orderRef, method: methodId });
+    if (err.code === "P2002") return res.status(409).json({ error: "Un paiement est déjà en cours pour cette commande." });
+    return res.status(502).json({ error: "Le paiement n’a pas pu être démarré. Réessayez." });
+  }
+}
+
+async function getCheckoutPaymentStatus(req, res) {
+  const orderRef = String(req.params.ref || "").trim();
+  if (!orderRef || orderRef.length > 40) return res.status(400).json({ error: "Référence invalide." });
+  try {
+    const order = await prisma.order.findUnique({
+      where: { reference: orderRef },
+      select: { reference: true, status: true, total: true, feeAmount: true, payment: { select: { fedapayTxId: true, status: true, method: true, paidAt: true, rawData: true } } },
+    });
+    if (!order) return res.status(404).json({ error: "Commande introuvable." });
+    if (order.payment?.status === "CONFIRMED" || ["CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED"].includes(order.status)) {
+      return res.json({ status: "CONFIRMED", orderRef: order.reference, method: order.payment?.method || null, paidAt: order.payment?.paidAt || null });
+    }
+    if (!order.payment) return res.json({ status: "NOT_STARTED", orderRef: order.reference });
+    if (order.payment.status === "FAILED") return res.json({ status: "FAILED", orderRef: order.reference, method: order.payment.method });
+
+    configureFedaPay();
+    const transaction = await Transaction.retrieve(order.payment.fedapayTxId);
+    const expectedAmount = order.total - (order.feeAmount || 0);
+    if (String(transaction.id) !== order.payment.fedapayTxId || Number(transaction.amount) !== expectedAmount || transaction.custom_metadata?.orderRef !== order.reference) {
+      logger.error("Vérification MTECH PAY incohérente", { orderRef, transactionId: order.payment.fedapayTxId });
+      return res.status(502).json({ error: "La vérification du paiement est temporairement indisponible." });
+    }
+    const providerStatus = String(transaction.status || "").toLowerCase();
+    if (["declined", "canceled"].includes(providerStatus)) {
+      await prisma.payment.update({ where: { fedapayTxId: order.payment.fedapayTxId }, data: { status: "FAILED", rawData: appendPaymentEvent(order.payment.rawData, { source: "mtech_pay", providerStatus, recordedAt: new Date().toISOString() }) } });
+      return res.json({ status: "FAILED", orderRef: order.reference, method: order.payment.method });
+    }
+    if (providerStatus === "refunded") {
+      await prisma.payment.update({ where: { fedapayTxId: order.payment.fedapayTxId }, data: { status: "REFUNDED", rawData: appendPaymentEvent(order.payment.rawData, { source: "mtech_pay", providerStatus, recordedAt: new Date().toISOString() }) } });
+      return res.json({ status: "REFUNDED", orderRef: order.reference, method: order.payment.method });
+    }
+    if (["approved", "transferred"].includes(providerStatus)) return res.json({ status: "VERIFYING", orderRef: order.reference, method: order.payment.method });
+    return res.json({ status: "PENDING", orderRef: order.reference, method: order.payment.method });
+  } catch (err) {
+    logger.error("Vérification MTECH PAY échouée", { err: err.message, orderRef });
+    return res.status(502).json({ error: "La vérification du paiement est temporairement indisponible." });
+  }
+}
 
 // ── Vérification signature FedaPay (format : "t=<ts>,s=<hmac>") ──────────────
 // Retourne true si valide, false si invalide, null si pas de secret configuré
@@ -157,18 +344,23 @@ async function fedapayWebhook(req, res) {
       return;
     }
 
-    // Anti-double traitement
+    // Références depuis custom_metadata (méthode fiable)
+    const orderRef = transaction.custom_metadata?.orderRef || null;
+    const subOrderId = transaction.custom_metadata?.subOrderId || null;
+
+    // Anti-double traitement. MTECH PAY enregistre d'abord une ligne PENDING
+    // afin de rattacher sûrement le webhook et d'éviter tout double envoi.
     const existing = await prisma.payment.findUnique({
       where: { fedapayTxId: transactionId },
     });
-    if (existing) {
+    if (existing?.status === "CONFIRMED") {
       logger.info(`Webhook déjà traité : ${transactionId}`);
       return;
     }
-
-    // ── Références depuis custom_metadata (méthode fiable) ───────────────────
-    const orderRef = transaction.custom_metadata?.orderRef || null;
-    const subOrderId = transaction.custom_metadata?.subOrderId || null;
+    if (existing && (existing.status !== "PENDING" || !existing.orderId || !orderRef)) {
+      logger.warn("Webhook ignoré : paiement déjà terminal ou référence non concordante", { transactionId, orderRef });
+      return;
+    }
     logger.info("Recherche commande", { orderRef, subOrderId, amount });
 
     // ── Priorité absolue à la commande produit référencée (cas le plus courant :
@@ -183,6 +375,10 @@ async function fedapayWebhook(req, res) {
         include: { items: true },
       });
       if (order) logger.info(`Commande trouvée par référence : ${orderRef}`);
+    }
+    if (existing && (!order || existing.orderId !== order.id)) {
+      logger.warn("Webhook ignoré : la commande ne correspond pas au paiement en attente", { transactionId, orderRef });
+      return;
     }
 
     // ── Sinon, commande abonnement — UNIQUEMENT si elle est désignée ─────────
@@ -342,17 +538,28 @@ async function fedapayWebhook(req, res) {
       return;
     }
 
-    const payment = await prisma.payment.create({
-      data: {
-        fedapayTxId: transactionId,
-        amount,
-        method: transaction.mode || "MOBILE_MONEY",
-        status: "CONFIRMED",
-        paidAt: new Date(transaction.approved_at || new Date()),
-        rawData: event,
-        orderId: order.id,
-      },
-    });
+    const paymentData = {
+      amount,
+      method: existing?.method || transaction.mode || "MOBILE_MONEY",
+      status: "CONFIRMED",
+      paidAt: new Date(transaction.approved_at || new Date()),
+      rawData: event,
+      orderId: order.id,
+    };
+    let payment;
+    if (existing) {
+      const claim = await prisma.payment.updateMany({
+        where: { fedapayTxId: transactionId, status: "PENDING", orderId: order.id },
+        data: paymentData,
+      });
+      if (claim.count !== 1) {
+        logger.info(`Webhook déjà revendiqué : ${transactionId}`);
+        return;
+      }
+      payment = await prisma.payment.findUnique({ where: { fedapayTxId: transactionId } });
+    } else {
+      payment = await prisma.payment.create({ data: { fedapayTxId: transactionId, ...paymentData } });
+    }
 
     const commandeUniquementAbonnements =
       order.items.length > 0 &&
@@ -525,4 +732,4 @@ async function upsertClientTracker(order) {
   }
 }
 
-module.exports = { fedapayWebhook };
+module.exports = { fedapayWebhook, getPaymentMethods, createCheckoutPayment, getCheckoutPaymentStatus };
