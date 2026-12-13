@@ -138,7 +138,7 @@ function fakeRes() {
   };
 }
 
-test("MTECH PAY ne propose que les moyens autorisés, avec les quatre choix activés par défaut", () => {
+test("MTECH PAY expose les pays et opérateurs mobile money publiés par FedaPay", () => {
   const saved = process.env.FEDAPAY_ENABLED_METHODS;
   delete process.env.FEDAPAY_ENABLED_METHODS;
   const res = {
@@ -146,7 +146,19 @@ test("MTECH PAY ne propose que les moyens autorisés, avec les quatre choix acti
     json(body) { this.body = body; return this; },
   };
   getPaymentMethods({}, res);
-  assert.deepStrictEqual(res.body.methods.map((method) => method.id), ["mtn_open", "moov", "sbin", "card"]);
+  assert.deepStrictEqual(res.body.countries.map((country) => country.code), ["BJ", "TG", "CI", "NE", "SN"]);
+  assert.deepStrictEqual(res.body.methods.map((method) => method.id), ["mtn_open", "moov", "sbin", "moov_tg", "togocel", "mtn_ci", "airtel_ne", "free_sn", "card"]);
+  if (saved === undefined) delete process.env.FEDAPAY_ENABLED_METHODS;
+  else process.env.FEDAPAY_ENABLED_METHODS = saved;
+});
+
+test("MTECH PAY masque les pays sans opérateur activé sur la liste d'autorisation", () => {
+  const saved = process.env.FEDAPAY_ENABLED_METHODS;
+  process.env.FEDAPAY_ENABLED_METHODS = "moov_tg";
+  const res = { body: null, json(body) { this.body = body; return this; } };
+  getPaymentMethods({}, res);
+  assert.deepStrictEqual(res.body.countries.map((country) => country.code), ["TG"]);
+  assert.deepStrictEqual(res.body.methods.map((method) => method.id), ["moov_tg"]);
   if (saved === undefined) delete process.env.FEDAPAY_ENABLED_METHODS;
   else process.env.FEDAPAY_ENABLED_METHODS = saved;
 });
@@ -180,11 +192,13 @@ test("MTECH PAY démarre le paiement au montant calculé depuis la commande serv
     status(code) { this.code = code; return this; },
     json(body) { this.body = body; return this; },
   };
-  await createCheckoutPayment({ body: { orderRef: commandeCheckout.reference, method: "mtn_open", amount: 1 } }, res);
+  await createCheckoutPayment({ body: { orderRef: commandeCheckout.reference, method: "mtn_open", country: "BJ", phone: "61234567", amount: 1 } }, res);
   assert.strictEqual(res.code, 202);
   assert.strictEqual(transactionCreee.amount, 2500);
-  assert.strictEqual(transactionCreee.customer.phone_number.number, "97000000");
+  assert.strictEqual(transactionCreee.customer.phone_number.number, "61234567");
+  assert.strictEqual(transactionCreee.customer.phone_number.country, "BJ");
   assert.strictEqual(transactionCreee.custom_metadata.orderRef, commandeCheckout.reference);
+  assert.strictEqual(new URL(transactionCreee.callback_url).pathname, "/paiement");
   for (const [key, value] of Object.entries(saved)) {
     const envKey = { secret: "FEDAPAY_SECRET_KEY", environment: "FEDAPAY_ENV", enabled: "FEDAPAY_ENABLED_METHODS", frontend: "FRONTEND_URL" }[key];
     if (value === undefined) delete process.env[envKey];

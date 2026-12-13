@@ -7,13 +7,26 @@ const { choisirParMontant } = require("./matching");
 const { enregistrerRecompensesPaiement } = require("../rewards/rewards.service");
 const { FedaPay, Transaction } = require("fedapay");
 
+const PAYMENT_COUNTRIES = [
+  { code: "BJ", name: "Bénin", dialCode: "+229", flag: "🇧🇯", phoneLength: 8 },
+  { code: "TG", name: "Togo", dialCode: "+228", flag: "🇹🇬", phoneLength: 8 },
+  { code: "CI", name: "Côte d’Ivoire", dialCode: "+225", flag: "🇨🇮", phoneLength: 10 },
+  { code: "NE", name: "Niger", dialCode: "+227", flag: "🇳🇪", phoneLength: 8 },
+  { code: "SN", name: "Sénégal", dialCode: "+221", flag: "🇸🇳", phoneLength: 9 },
+];
+
 const PAYMENT_METHODS = [
   { id: "mtn_open", label: "MTN Mobile Money", kind: "mobile_money", country: "BJ" },
   { id: "moov", label: "Moov Money", kind: "mobile_money", country: "BJ" },
   { id: "sbin", label: "Celtiis Cash", kind: "mobile_money", country: "BJ" },
+  { id: "moov_tg", label: "Moov Money", kind: "mobile_money", country: "TG" },
+  { id: "togocel", label: "Mixx by Yas", kind: "mobile_money", country: "TG" },
+  { id: "mtn_ci", label: "MTN Mobile Money", kind: "mobile_money", country: "CI" },
+  { id: "airtel_ne", label: "Airtel Money", kind: "mobile_money", country: "NE" },
+  { id: "free_sn", label: "Free Sénégal", kind: "mobile_money", country: "SN" },
   { id: "card", label: "Visa · Mastercard", kind: "hosted_card", country: null },
 ];
-const DEFAULT_ENABLED_METHODS = "mtn_open,moov,sbin,card";
+const DEFAULT_ENABLED_METHODS = "mtn_open,moov,sbin,moov_tg,togocel,mtn_ci,airtel_ne,free_sn,card";
 
 function fedapayEnabledMethods() {
   const raw = process.env.FEDAPAY_ENABLED_METHODS ?? DEFAULT_ENABLED_METHODS;
@@ -27,12 +40,6 @@ function configureFedaPay() {
   if (!["sandbox", "live"].includes(environment)) throw new Error("FEDAPAY_ENV invalide");
   FedaPay.setApiKey(process.env.FEDAPAY_SECRET_KEY);
   FedaPay.setEnvironment(environment);
-}
-
-function parseCustomerPhone(value) {
-  const digits = String(value || "").replace(/\D/g, "");
-  if (digits.startsWith("229")) return { number: digits.slice(3), country: "BJ", isBenin: true };
-  return { number: digits, country: null, isBenin: false };
 }
 
 function hostedCheckoutUrl(tokenObject) {
@@ -50,15 +57,26 @@ function appendPaymentEvent(rawData, event) {
 }
 
 function getPaymentMethods(_req, res) {
-  return res.json({ methods: fedapayEnabledMethods() });
+  const methods = fedapayEnabledMethods();
+  const activeCountries = new Set(methods.filter((method) => method.kind === "mobile_money").map((method) => method.country));
+  const countries = methods.some((method) => method.kind === "hosted_card")
+    ? PAYMENT_COUNTRIES
+    : PAYMENT_COUNTRIES.filter((country) => activeCountries.has(country.code));
+  return res.json({ countries, methods });
 }
 
 async function createCheckoutPayment(req, res) {
   const orderRef = String(req.body?.orderRef || "").trim();
   const methodId = String(req.body?.method || "").trim().toLowerCase();
+  const countryCode = String(req.body?.country || "").trim().toUpperCase();
+  const phoneNumber = String(req.body?.phone || "").replace(/\D/g, "");
   const method = fedapayEnabledMethods().find((candidate) => candidate.id === methodId);
-  if (!orderRef || orderRef.length > 40 || !method) {
+  const country = PAYMENT_COUNTRIES.find((candidate) => candidate.code === countryCode);
+  if (!orderRef || orderRef.length > 40 || !method || !country || phoneNumber.length !== country.phoneLength) {
     return res.status(400).json({ error: "Moyen de paiement ou référence invalide." });
+  }
+  if (method.kind === "mobile_money" && method.country !== countryCode) {
+    return res.status(400).json({ error: "Cet opérateur n’est pas disponible dans le pays sélectionné." });
   }
 
   try {
@@ -69,11 +87,6 @@ async function createCheckoutPayment(req, res) {
 
     const amount = order.total - (order.feeAmount || 0);
     if (!Number.isSafeInteger(amount) || amount <= 0) return res.status(400).json({ error: "Montant de commande invalide." });
-
-    const phone = parseCustomerPhone(order.guestWhatsapp);
-    if (method.kind === "mobile_money" && !phone.isBenin) {
-      return res.status(400).json({ error: "Ce moyen mobile money est disponible pour un numéro béninois." });
-    }
 
     let existingPayment = order.payment;
     if (existingPayment?.status === "CONFIRMED") return res.status(409).json({ error: "Cette commande est déjà payée." });
@@ -102,11 +115,11 @@ async function createCheckoutPayment(req, res) {
     const customer = {
       firstname: firstname || "Client",
       lastname: lastnameParts.join(" ") || firstname || "Client",
-      phone_number: { number: phone.number, country: phone.country || "BJ" },
+      phone_number: { number: phoneNumber, country: countryCode },
       ...(order.guestEmail ? { email: order.guestEmail } : {}),
     };
     const frontendUrl = String(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
-    const callback = new URL(`${frontendUrl}/checkout`);
+    const callback = new URL(`${frontendUrl}/paiement`);
     callback.searchParams.set("orderRef", order.reference);
     const transaction = await Transaction.create({
       description: `Commande MTECHBENIN ${order.reference}`,
@@ -114,7 +127,7 @@ async function createCheckoutPayment(req, res) {
       currency: { iso: "XOF" },
       callback_url: callback.toString(),
       customer,
-      custom_metadata: { orderRef: order.reference, source: "mtech_pay", method: method.id },
+      custom_metadata: { orderRef: order.reference, source: "mtech_pay", method: method.id, phoneCountry: countryCode },
     });
     const transactionId = String(transaction.id || "");
     if (!transactionId) throw new Error("FedaPay n’a pas retourné d’identifiant de transaction");
