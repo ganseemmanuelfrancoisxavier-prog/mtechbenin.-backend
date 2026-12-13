@@ -72,7 +72,7 @@ async function createCheckoutPayment(req, res) {
   const phoneNumber = String(req.body?.phone || "").replace(/\D/g, "");
   const method = fedapayEnabledMethods().find((candidate) => candidate.id === methodId);
   const country = PAYMENT_COUNTRIES.find((candidate) => candidate.code === countryCode);
-  if (!orderRef || orderRef.length > 40 || !method || !country || phoneNumber.length !== country.phoneLength) {
+  if (!orderRef || orderRef.length > 40 || !method || !country || (method.kind === "mobile_money" && phoneNumber.length !== country.phoneLength)) {
     return res.status(400).json({ error: "Moyen de paiement ou référence invalide." });
   }
   if (method.kind === "mobile_money" && method.country !== countryCode) {
@@ -104,7 +104,7 @@ async function createCheckoutPayment(req, res) {
           });
         } else {
           const resumedToken = await previousTransaction.generateToken();
-          return res.json({ status: "PENDING", transactionId: existingPayment.fedapayTxId, checkoutUrl: hostedCheckoutUrl(resumedToken) });
+          return res.json({ status: "PENDING", transactionId: existingPayment.fedapayTxId, checkoutUrl: hostedCheckoutUrl(resumedToken), publicKey: process.env.FEDAPAY_PUBLIC_KEY || null, environment: String(process.env.FEDAPAY_ENV || "live").toLowerCase() });
         }
       } else {
         return res.json({ status: "PENDING", transactionId: existingPayment.fedapayTxId });
@@ -115,7 +115,7 @@ async function createCheckoutPayment(req, res) {
     const customer = {
       firstname: firstname || "Client",
       lastname: lastnameParts.join(" ") || firstname || "Client",
-      phone_number: { number: phoneNumber, country: countryCode },
+      ...(phoneNumber ? { phone_number: { number: phoneNumber, country: countryCode } } : {}),
       ...(order.guestEmail ? { email: order.guestEmail } : {}),
     };
     const frontendUrl = String(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
@@ -156,7 +156,7 @@ async function createCheckoutPayment(req, res) {
 
     const tokenObject = await transaction.generateToken();
     if (method.kind === "hosted_card") {
-      return res.json({ status: "PENDING", transactionId, checkoutUrl: hostedCheckoutUrl(tokenObject) });
+      return res.json({ status: "PENDING", transactionId, checkoutUrl: hostedCheckoutUrl(tokenObject), publicKey: process.env.FEDAPAY_PUBLIC_KEY || null, environment: String(process.env.FEDAPAY_ENV || "live").toLowerCase() });
     }
     await transaction.sendNowWithToken(method.id, tokenObject.token);
     return res.status(202).json({ status: "PENDING", transactionId });
