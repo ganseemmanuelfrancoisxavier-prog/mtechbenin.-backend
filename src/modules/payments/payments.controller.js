@@ -8,7 +8,7 @@ const { enregistrerRecompensesPaiement } = require("../rewards/rewards.service")
 const { FedaPay, Transaction } = require("fedapay");
 
 const PAYMENT_COUNTRIES = [
-  { code: "BJ", name: "Bénin", dialCode: "+229", flag: "🇧🇯", phoneLength: 8 },
+  { code: "BJ", name: "Bénin", dialCode: "+229", flag: "🇧🇯", phoneLength: 10 },
   { code: "TG", name: "Togo", dialCode: "+228", flag: "🇹🇬", phoneLength: 8 },
   { code: "CI", name: "Côte d’Ivoire", dialCode: "+225", flag: "🇨🇮", phoneLength: 10 },
   { code: "NE", name: "Niger", dialCode: "+227", flag: "🇳🇪", phoneLength: 8 },
