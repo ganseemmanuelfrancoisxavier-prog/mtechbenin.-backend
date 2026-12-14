@@ -81,11 +81,17 @@ async function createCheckoutPayment(req, res) {
 
   try {
     configureFedaPay();
-    const order = await prisma.order.findUnique({ where: { reference: orderRef }, include: { payment: true } });
+    const order = await prisma.order.findUnique({ where: { reference: orderRef }, include: { payment: true, items: { select: { productSlug: true } } } });
     if (!order) return res.status(404).json({ error: "Commande introuvable." });
     if (order.status !== "PENDING") return res.status(409).json({ error: "Cette commande ne peut plus être payée." });
 
-    const amount = order.total - (order.feeAmount || 0);
+    const deliveryPayment = order.paymentMode === "delivery";
+    const onlyPhysicalProducts = order.items.length > 0 && order.items.every((item) => !item.productSlug.startsWith("abonnement-"));
+    if (deliveryPayment && (!onlyPhysicalProducts || method.kind !== "mobile_money")) {
+      return res.status(400).json({ error: "Le paiement de confirmation à la livraison est disponible uniquement par Mobile Money pour les produits physiques." });
+    }
+    const amount = deliveryPayment ? 125 : order.total - (order.feeAmount || 0);
+    if (deliveryPayment && order.total <= amount) return res.status(400).json({ error: "Le montant de la commande doit dépasser 125 FCFA." });
     if (!Number.isSafeInteger(amount) || amount <= 0) return res.status(400).json({ error: "Montant de commande invalide." });
 
     let existingPayment = order.payment;
@@ -132,12 +138,12 @@ async function createCheckoutPayment(req, res) {
     const callback = new URL(`${frontendUrl}/paiement`);
     callback.searchParams.set("orderRef", order.reference);
     const transaction = await Transaction.create({
-      description: `Commande MTECHBENIN ${order.reference}`,
+      description: deliveryPayment ? `Confirmation livraison MTECHBENIN ${order.reference}` : `Commande MTECHBENIN ${order.reference}`,
       amount,
       currency: { iso: "XOF" },
       callback_url: callback.toString(),
       customer,
-      custom_metadata: { orderRef: order.reference, source: "mtech_pay", method: method.id, phoneCountry: countryCode },
+      custom_metadata: { orderRef: order.reference, source: "mtech_pay", method: method.id, phoneCountry: countryCode, purpose: deliveryPayment ? "delivery_confirmation" : "full" },
     });
     const transactionId = String(transaction.id || "");
     if (!transactionId) throw new Error("FedaPay n’a pas retourné d’identifiant de transaction");
@@ -146,6 +152,7 @@ async function createCheckoutPayment(req, res) {
       fedapayTxId: transactionId,
       amount,
       method: method.id,
+      purpose: deliveryPayment ? "delivery_confirmation" : "full",
       status: "PENDING",
       rawData: appendPaymentEvent(existingPayment?.rawData, { source: "mtech_pay", providerStatus: transaction.status || "pending", transactionId, method: method.id, recordedAt: new Date().toISOString() }),
       orderId: order.id,
@@ -183,9 +190,12 @@ async function getCheckoutPaymentStatus(req, res) {
   try {
     const order = await prisma.order.findUnique({
       where: { reference: orderRef },
-      select: { reference: true, status: true, total: true, feeAmount: true, payment: { select: { fedapayTxId: true, status: true, method: true, paidAt: true, rawData: true } } },
+      select: { reference: true, status: true, total: true, feeAmount: true, payment: { select: { fedapayTxId: true, status: true, method: true, purpose: true, amount: true, paidAt: true, rawData: true } } },
     });
     if (!order) return res.status(404).json({ error: "Commande introuvable." });
+    if (order.payment?.status === "CONFIRMED" && order.payment.purpose === "delivery_confirmation") {
+      return res.json({ status: "DELIVERY_CONFIRMED", orderRef: order.reference, method: order.payment.method || null, paidAt: order.payment.paidAt || null, paymentAmount: order.payment.amount, orderTotal: order.total, remainingAmount: order.total - order.payment.amount });
+    }
     if (order.payment?.status === "CONFIRMED" || ["CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED"].includes(order.status)) {
       return res.json({ status: "CONFIRMED", orderRef: order.reference, method: order.payment?.method || null, paidAt: order.payment?.paidAt || null });
     }
@@ -194,8 +204,8 @@ async function getCheckoutPaymentStatus(req, res) {
 
     configureFedaPay();
     const transaction = await Transaction.retrieve(order.payment.fedapayTxId);
-    const expectedAmount = order.total - (order.feeAmount || 0);
-    if (String(transaction.id) !== order.payment.fedapayTxId || Number(transaction.amount) !== expectedAmount || transaction.custom_metadata?.orderRef !== order.reference) {
+    const expectedAmount = order.payment.purpose === "delivery_confirmation" ? order.payment.amount : order.total - (order.feeAmount || 0);
+    if (String(transaction.id) !== order.payment.fedapayTxId || Number(transaction.amount) !== expectedAmount || transaction.custom_metadata?.orderRef !== order.reference || (order.payment.purpose && transaction.custom_metadata?.purpose !== order.payment.purpose)) {
       logger.error("Vérification MTECH PAY incohérente", { orderRef, transactionId: order.payment.fedapayTxId });
       return res.status(502).json({ error: "La vérification du paiement est temporairement indisponible." });
     }
@@ -561,9 +571,21 @@ async function fedapayWebhook(req, res) {
       return;
     }
 
+    const isDeliveryConfirmation = (existing?.purpose || transaction.custom_metadata?.purpose) === "delivery_confirmation";
+    const deliveryOrder = order.paymentMode === "delivery";
+    const orderHasOnlyPhysicalItems = order.items.length > 0 && order.items.every((item) => !item.productSlug?.startsWith("abonnement-"));
+    if (
+      (deliveryOrder && (!isDeliveryConfirmation || existing?.purpose !== "delivery_confirmation" || transaction.custom_metadata?.purpose !== "delivery_confirmation" || amount !== 125 || !orderHasOnlyPhysicalItems)) ||
+      (isDeliveryConfirmation && !deliveryOrder)
+    ) {
+      logger.warn("Webhook acompte livraison incohérent — commande laissée en attente", { transactionId, orderRef, amount });
+      return;
+    }
+
     const paymentData = {
       amount,
       method: existing?.method || transaction.mode || "MOBILE_MONEY",
+      purpose: existing?.purpose || transaction.custom_metadata?.purpose || "full",
       status: "CONFIRMED",
       paidAt: new Date(transaction.approved_at || new Date()),
       rawData: event,
@@ -590,7 +612,7 @@ async function fedapayWebhook(req, res) {
 
     await prisma.order.update({
       where: { id: order.id },
-      data: { status: "PREPARING", paymentId: payment.id },
+      data: { status: isDeliveryConfirmation ? "CONFIRMED" : "PREPARING", paymentId: payment.id },
     });
 
     if (order.couponCode) {
@@ -622,6 +644,21 @@ async function fedapayWebhook(req, res) {
       } catch (err) {
         logger.warn("Mise à jour stock échouée", { slug: item.productSlug, err: err.message });
       }
+    }
+
+    if (isDeliveryConfirmation) {
+      const products = order.items.map((item) => `${item.productName}${item.quantity > 1 ? ` × ${item.quantity}` : ""}`).join(", ");
+      const message = `Bonjour ${order.guestName}, nous avons reçu votre demande de confirmation pour ${products}. Votre acompte de 125 FCFA est confirmé et sera déduit du solde à payer à la livraison. Un livreur de notre équipe vous contactera pour la suite. Référence : ${order.reference}.`;
+      const notifications = await Promise.allSettled([
+        whatsapp.sendMessage(order.guestWhatsapp, message),
+        whatsapp.sendNewOrderToAdmin({ ...order, items: order.items }),
+        emailSvc.sendOrderNotifToAdmin({ order }),
+      ]);
+      notifications.forEach((result, index) => {
+        if (result.status === "rejected") logger.warn(`Notification acompte livraison échouée (${index})`, { err: result.reason?.message });
+      });
+      logger.info(`✅ Acompte de livraison confirmé pour la commande ${order.reference}`);
+      return;
     }
 
     await upsertClientTracker(order);
