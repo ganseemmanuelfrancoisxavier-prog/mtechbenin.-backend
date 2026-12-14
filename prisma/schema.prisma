@@ -29,6 +29,7 @@ model Order {
   deliveryFee   Int         @default(0)
   feeAmount     Int         @default(0)
   total         Int
+  paymentMode   String      @default("full")
   couponCode    String?
   referralCode  String?
   status        OrderStatus @default(PENDING)
@@ -74,6 +75,7 @@ model Payment {
   fedapayTxId   String        @unique
   amount        Int
   method        String?
+  purpose       String?
   status        PaymentStatus @default(PENDING)
   paidAt        DateTime?
   receiptNumber String?
