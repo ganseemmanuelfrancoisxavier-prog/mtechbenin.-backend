@@ -8,8 +8,8 @@ const { generateOrderRef } = require("../../utils/generateRef");
 
 // Le prix payé ne doit jamais dépendre de ce que le client envoie : on ne
 // fait confiance qu'aux quantités/choix (produit, formule, coupon, ville) et
-// on recalcule subtotal/discount/deliveryFee/feeAmount/total côté serveur en
-// reproduisant exactement la formule du frontend (CheckoutPage.js).
+// on recalcule subtotal/discount/feeAmount/total côté serveur. Les frais
+// de livraison ne sont pas demandés ni ajoutés au checkout.
 async function buildValidatedItems(items) {
   const validated = [];
   for (const item of items || []) {
@@ -139,14 +139,6 @@ async function computeValidatedCoupon(couponCode, subtotal) {
   return { code: coupon.code, discount };
 }
 
-async function computeDeliveryFee(hasPhysicalProduct, city) {
-  if (!hasPhysicalProduct || !city) return 0;
-  const zone = await prisma.deliveryZone.findFirst({
-    where: { active: true, name: { equals: city, mode: "insensitive" } },
-  });
-  return zone ? zone.fee : 0;
-}
-
 async function computeFeeRate() {
   const setting = await prisma.setting.findUnique({ where: { key: "paymentFeePercent" } });
   const percent = parseFloat(setting?.value);
@@ -188,12 +180,6 @@ async function createOrder(req, res) {
       guestName,
       guestWhatsapp,
       guestEmail,
-      city,
-      neighborhood,
-      instructions,
-      deliverySlot,
-      deliveryLat,
-      deliveryLng,
       isGift,
       giftName,
       giftWhatsapp,
@@ -262,8 +248,7 @@ async function createOrder(req, res) {
       renewalDiscount = Math.round((subtotal * 10) / 100);
     }
     const discount = couponDiscount + renewalDiscount;
-    const hasPhysicalProduct = validatedItems.some((i) => !i.productSlug.startsWith("abonnement-"));
-    const deliveryFee = await computeDeliveryFee(hasPhysicalProduct, city);
+    const deliveryFee = 0;
     const afterCoupon = subtotal - discount;
     const baseTotal = afterCoupon + deliveryFee;
     const feeRate = await computeFeeRate();
@@ -279,12 +264,12 @@ async function createOrder(req, res) {
         guestName: customerName,
         guestWhatsapp: customerWhatsapp,
         guestEmail: guestEmail || null,
-        city,
-        neighborhood: neighborhood || null,
-        instructions: instructions || null,
-        deliverySlot: deliverySlot || null,
-        deliveryLat: deliveryLat || null,
-        deliveryLng: deliveryLng || null,
+        city: null,
+        neighborhood: null,
+        instructions: null,
+        deliverySlot: null,
+        deliveryLat: null,
+        deliveryLng: null,
         isGift: isGift || false,
         giftName: giftName || null,
         giftWhatsapp: giftWhatsapp || null,
