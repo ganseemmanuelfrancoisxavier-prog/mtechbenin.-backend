@@ -112,10 +112,20 @@ async function createCheckoutPayment(req, res) {
     }
 
     const [firstname, ...lastnameParts] = String(order.guestName || "Client").trim().split(/\s+/);
+    const orderContactDigits = String(order.guestWhatsapp || "").replace(/\D/g, "");
+    const orderContactCountry = PAYMENT_COUNTRIES
+      .filter((candidate) => orderContactDigits.startsWith(candidate.dialCode.replace(/\D/g, "")))
+      .sort((left, right) => right.dialCode.length - left.dialCode.length)[0];
+    const fallbackPhoneCountry = orderContactCountry || country;
+    const fallbackDialCode = fallbackPhoneCountry.dialCode.replace(/\D/g, "");
+    const checkoutPhone = phoneNumber || (orderContactDigits.startsWith(fallbackDialCode)
+      ? orderContactDigits.slice(fallbackDialCode.length)
+      : orderContactDigits);
+    const checkoutPhoneCountry = phoneNumber ? countryCode : fallbackPhoneCountry.code;
     const customer = {
       firstname: firstname || "Client",
       lastname: lastnameParts.join(" ") || firstname || "Client",
-      ...(phoneNumber ? { phone_number: { number: phoneNumber, country: countryCode } } : {}),
+      ...(checkoutPhone ? { phone_number: { number: checkoutPhone, country: checkoutPhoneCountry } } : {}),
       ...(order.guestEmail ? { email: order.guestEmail } : {}),
     };
     const frontendUrl = String(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
