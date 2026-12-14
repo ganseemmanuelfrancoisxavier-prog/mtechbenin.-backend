@@ -1,0 +1,2 @@
+ALTER TABLE "Order" ADD COLUMN "paymentMode" TEXT NOT NULL DEFAULT 'full';
+ALTER TABLE "Payment" ADD COLUMN "purpose" TEXT;
