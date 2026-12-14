@@ -200,6 +200,7 @@ async function createOrder(req, res) {
       couponCode,
       referralCode,
       renewalReference,
+      paymentMode: requestedPaymentMode,
       items,
     } = req.body;
 
@@ -245,6 +246,12 @@ async function createOrder(req, res) {
       throw err;
     }
 
+    const paymentMode = requestedPaymentMode === "delivery" ? "delivery" : "full";
+    const onlyPhysicalProducts = validatedItems.length > 0 && validatedItems.every((item) => !item.productSlug.startsWith("abonnement-"));
+    if (paymentMode === "delivery" && !onlyPhysicalProducts) {
+      return res.status(400).json({ error: "Le paiement à la livraison est réservé aux produits physiques." });
+    }
+
     const subtotal = validatedItems.reduce((sum, i) => sum + i.totalPrice, 0);
     const { code: validatedCouponCode, discount: couponDiscount } = await computeValidatedCoupon(couponCode, subtotal);
     let renewalDiscount = 0;
@@ -262,6 +269,9 @@ async function createOrder(req, res) {
     const feeRate = await computeFeeRate();
     const feeAmount = Math.ceil(baseTotal * feeRate);
     const total = baseTotal + feeAmount;
+    if (paymentMode === "delivery" && total <= 125) {
+      return res.status(400).json({ error: "Le montant de la commande doit dépasser 125 FCFA pour le paiement à la livraison." });
+    }
 
     const order = await prisma.order.create({
       data: {
@@ -283,6 +293,7 @@ async function createOrder(req, res) {
         deliveryFee,
         feeAmount,
         total,
+        paymentMode,
         couponCode: validatedCouponCode,
         referralCode: validatedReferralCode,
         status: "PENDING",
@@ -329,7 +340,8 @@ async function getOrderByRef(req, res) {
         city: true,
         neighborhood: true,
         guestName: true,
-        payment: { select: { status: true, paidAt: true } },
+        paymentMode: true,
+        payment: { select: { status: true, paidAt: true, purpose: true } },
         items: {
           select: {
             productSlug: true,
@@ -347,6 +359,7 @@ async function getOrderByRef(req, res) {
       commande.payment?.status === "CONFIRMED" ||
       statutsPayes.includes(commande.status);
     const datePaiement = commande.payment?.paidAt || commande.createdAt;
+    const acompteLivraisonConfirme = commande.payment?.purpose === "delivery_confirmation";
     const estAbonnementUniquement =
       commande.items.length > 0 &&
       commande.items.every((item) => item.productSlug?.startsWith("abonnement-"));
@@ -359,6 +372,8 @@ async function getOrderByRef(req, res) {
       commande.status === "DELIVERED" ||
       !estPayee ||
       !Number.isFinite(tempsEcouleMs)
+        ? commande.status
+        : acompteLivraisonConfirme
         ? commande.status
         : tempsEcouleMs >= delaiLivraisonMs
           ? "DELIVERED"
@@ -376,6 +391,7 @@ async function getOrderByRef(req, res) {
       city: commande.city,
       neighborhood: commande.neighborhood,
       guestName: commande.guestName,
+      paymentMode: commande.paymentMode || "full",
       items: commande.items.map(({ productName, quantity, unitPrice }) => ({
         productName,
         quantity,
