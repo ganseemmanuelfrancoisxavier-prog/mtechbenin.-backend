@@ -189,8 +189,8 @@ async function envoyerRappelsDus(now = new Date()) {
   const { sendSubscriptionExpiryReminder } = require("../src/services/email");
   const whatsapp = require("../src/services/whatsapp");
 
-  // La fenêtre large en base est volontairement grossière ; c'est
-  // `expireDemain` qui tranche sur la date locale.
+  // Fenêtre large en base pour couvrir le rappel à trois heures et l'alerte
+  // envoyée le jour de l'expiration, selon le calendrier béninois.
   const debut = new Date(now.getTime() - 24 * 3600 * 1000);
   const fin = new Date(now.getTime() + 24 * 3600 * 1000);
 
@@ -199,12 +199,8 @@ async function envoyerRappelsDus(now = new Date()) {
       status: "CONFIRMED",
       OR: [
         { reminderSentAt: null, clientEmail: { not: null } },
-        { reminderWhatsappSentAt: null, clientWhatsapp: { not: null } },
-        {
-          reminderAdminWhatsappSentAt: null,
-          reminderWhatsappSentAt: { not: null },
-          clientWhatsapp: { not: null },
-        },
+        { reminderWhatsapp3hSentAt: null, clientWhatsapp: { not: null } },
+        { reminderAdminWhatsappSentAt: null, clientWhatsapp: { not: null } },
       ],
       expiresAt: { not: null, gte: debut, lte: fin },
     },
