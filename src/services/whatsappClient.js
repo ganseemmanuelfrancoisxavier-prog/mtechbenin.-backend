@@ -620,7 +620,27 @@ async function initialiserWhatsApp() {
       }
     });
 
-    activeSocket.ev.on("messages.upsert", async ({ messages, type }) => {
+    activeSocket.ev.on("messages.upsert", async ({ messages = [], type }) => {
+      // Diagnostic de réception sans journaliser le numéro ni le contenu.
+      // Il permet de distinguer un événement entrant jamais reçu, une forme
+      // d'événement inattendue, et un message envoyé depuis le compte du bot.
+      const directs = messages.filter((msg) => {
+        const jid = msg.key?.remoteJid;
+        return jid && !jid.endsWith("@g.us");
+      });
+      if (directs.length > 0) {
+        logger.info("Événement WhatsApp reçu", {
+          type: type || "absent",
+          messages: messages.length,
+          directs: directs.length,
+          entrants: directs.filter((msg) => !msg.key?.fromMe).length,
+          sortants: directs.filter((msg) => Boolean(msg.key?.fromMe)).length,
+          avecTexte: directs.filter((msg) =>
+            Boolean(msg.message?.conversation || msg.message?.extendedTextMessage?.text)
+          ).length,
+        });
+      }
+
       if (type !== "notify" || !gestionnaireMessages) {
         return;
       }
