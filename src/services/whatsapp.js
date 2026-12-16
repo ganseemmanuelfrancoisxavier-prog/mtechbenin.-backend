@@ -431,12 +431,20 @@ async function sendLinkAccess({ clientWhatsapp, clientName, serviceName, link, i
 }
 
 // ── Rappel d'expiration abonnement → CLIENT ────────────────────────────────
-async function sendSubscriptionExpiryReminderWhatsapp({ clientWhatsapp }) {
+async function sendSubscriptionExpiryReminderWhatsapp({ clientWhatsapp, expiresAt }) {
   if (!clientWhatsapp) return false;
 
+  const date = expiresAt instanceof Date ? expiresAt : new Date(expiresAt);
+  const heureFin = Number.isNaN(date.getTime())
+    ? ""
+    : ` vers ${new Intl.DateTimeFormat("fr-FR", {
+        timeZone: "Africa/Porto-Novo",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(date)}`;
   const message = [
     "Bonjour !",
-    "Votre abonnement expire dans quelques heures. Renouvelez dès maintenant et profitez de *10 % de réduction* sur votre prochain abonnement.",
+    `Votre abonnement se termine dans environ 3 heures${heureFin}. Renouvelez dès maintenant et profitez de *10 % de réduction* sur votre prochain abonnement.`,
     "Merci pour votre fidélité !",
     "L’équipe *MTECHBENIN*.",
   ].join("\n\n");
