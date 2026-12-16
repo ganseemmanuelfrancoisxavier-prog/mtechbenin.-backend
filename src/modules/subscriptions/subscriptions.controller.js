@@ -3233,13 +3233,32 @@ async function updatePoolLink(req, res) {
     }
   }
   try {
-    const link = await prisma.linkAccessLink.update({
-      where: { id: req.params.id },
-      data: {
-        link: String(brut).trim(),
-        ...(hasImage ? { imageUrl: imageUrl ? String(imageUrl).trim() : null } : {}),
-      },
+    const valeur = String(brut).trim();
+    const link = await prisma.$transaction(async (tx) => {
+      const existant = await tx.linkAccessLink.findUnique({
+        where: { id: req.params.id },
+        select: { currentOrderId: true },
+      });
+      if (!existant) return null;
+
+      const modifie = await tx.linkAccessLink.update({
+        where: { id: req.params.id },
+        data: {
+          link: valeur,
+          ...(hasImage ? { imageUrl: imageUrl ? String(imageUrl).trim() : null } : {}),
+        },
+      });
+
+      // Le client payé et la ligne de réserve doivent toujours montrer le même lien.
+      if (existant.currentOrderId) {
+        await tx.linkAccessClient.updateMany({
+          where: { subscriptionOrderId: existant.currentOrderId },
+          data: { link: valeur },
+        });
+      }
+      return modifie;
     });
+    if (!link) return res.status(404).json({ error: "Lien introuvable" });
     return res.json({ link });
   } catch (err) {
     if (err.code === "P2002") return res.status(400).json({ error: "Ce lien figure déjà dans la réserve de cette formule" });
