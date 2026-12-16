@@ -466,4 +466,30 @@ async function updateStatus(req, res) {
   }
 }
 
-module.exports = { createOrder, checkRenewalEligibility, getOrderByRef, getAllOrders, updateStatus };
+async function deleteOrder(req, res) {
+  const reference = String(req.params.ref || "").trim().toUpperCase();
+  if (!reference) return res.status(400).json({ error: "Référence de commande requise" });
+
+  try {
+    const order = await prisma.order.findUnique({
+      where: { reference },
+      select: { id: true },
+    });
+    if (!order) return res.status(404).json({ error: "Commande introuvable" });
+
+    // Les commandes de test peuvent aussi avoir un paiement et des articles liés.
+    // Supprimer l'ensemble dans une transaction évite une commande orpheline.
+    await prisma.$transaction(async (tx) => {
+      await tx.payment.deleteMany({ where: { orderId: order.id } });
+      await tx.orderItem.deleteMany({ where: { orderId: order.id } });
+      await tx.order.delete({ where: { id: order.id } });
+    });
+
+    return res.json({ success: true, reference });
+  } catch (err) {
+    logger.error("Erreur deleteOrder", { err: err.message, reference });
+    return res.status(500).json({ error: "Suppression impossible" });
+  }
+}
+
+module.exports = { createOrder, checkRenewalEligibility, getOrderByRef, getAllOrders, updateStatus, deleteOrder };
