@@ -116,7 +116,18 @@ function expireAujourdhui(expiresAt, now = new Date()) {
   return jour(expiresAt) === jour(now);
 }
 
-const INTERVALLE_MS = 60 * 60 * 1000;
+// Le contrôle passe toutes les 15 minutes. Cette fenêtre de 30 minutes autour
+// des trois heures garantit un seul envoi même si le démarrage du processus
+// n'est pas aligné sur l'heure pile.
+function expireDansTroisHeures(expiresAt, now = new Date()) {
+  if (!dateValide(expiresAt) || !dateValide(now)) return false;
+  const reste = versDate(expiresAt).getTime() - versDate(now).getTime();
+  const troisHeures = 3 * 60 * 60 * 1000;
+  const marge = 15 * 60 * 1000;
+  return reste > troisHeures - marge && reste <= troisHeures + marge;
+}
+
+const INTERVALLE_MS = 15 * 60 * 1000;
 const INTERVALLE_NETTOYAGE_HISTORIQUE_MS = 15 * 60 * 1000;
 
 // Supprime les lignes de réserve attribuées aux abonnements arrivés à échéance.
@@ -178,10 +189,6 @@ async function envoyerRappelsDus(now = new Date()) {
   const { sendSubscriptionExpiryReminder } = require("../src/services/email");
   const whatsapp = require("../src/services/whatsapp");
 
-  if (!estDansLaFenetreDEnvoi(now)) {
-    return { examines: 0, envoyes: 0, ignores: 0, horsFenetre: true };
-  }
-
   // La fenêtre large en base est volontairement grossière ; c'est
   // `expireDemain` qui tranche sur la date locale.
   const debut = new Date(now.getTime() - 24 * 3600 * 1000);
@@ -215,7 +222,9 @@ async function envoyerRappelsDus(now = new Date()) {
     // jamais interrompre la boucle : les clients suivants doivent quand même
     // recevoir leur rappel.
     try {
-      if (!expireAujourdhui(o.expiresAt, now)) {
+      const expirationAujourdhui = expireAujourdhui(o.expiresAt, now);
+      const rappelTroisHeures = expireDansTroisHeures(o.expiresAt, now);
+      if (!expirationAujourdhui && !rappelTroisHeures) {
         ignores++;
         continue;
       }
@@ -268,7 +277,7 @@ async function envoyerRappelsDus(now = new Date()) {
       };
 
       let rappelEnvoye = false;
-      if (o.clientEmail && !o.reminderSentAt) {
+      if (expirationAujourdhui && o.clientEmail && !o.reminderSentAt) {
         const ok = await envoyerCanal("reminderSentAt", () =>
           sendSubscriptionExpiryReminder({
             clientEmail: o.clientEmail,
@@ -281,27 +290,26 @@ async function envoyerRappelsDus(now = new Date()) {
         }
       }
 
-      let whatsappClientEnvoye = false;
-      if (o.clientWhatsapp && !o.reminderWhatsappSentAt) {
-        const ok = await envoyerCanal("reminderWhatsappSentAt", () =>
+      if (rappelTroisHeures && o.clientWhatsapp && !o.reminderWhatsapp3hSentAt) {
+        const ok = await envoyerCanal("reminderWhatsapp3hSentAt", () =>
           whatsapp.sendSubscriptionExpiryReminderWhatsapp({
             clientWhatsapp: o.clientWhatsapp,
+            expiresAt: o.expiresAt,
             ...rappel,
           }),
         );
         if (ok) {
           whatsappEnvoyes++;
           rappelEnvoye = true;
-          whatsappClientEnvoye = true;
         }
       }
 
-      // L'alerte admin suit l'envoi client et possède son propre marqueur :
-      // si l'envoi admin échoue, il sera retenté sans renvoyer au client.
+      // L'alerte admin part le jour de la fin, indépendamment du rappel client.
+      // Son marqueur dédié permet de retenter ce canal sans doublonner.
       if (
+        expirationAujourdhui &&
         o.clientWhatsapp &&
-        !o.reminderAdminWhatsappSentAt &&
-        (o.reminderWhatsappSentAt || whatsappClientEnvoye)
+        !o.reminderAdminWhatsappSentAt
       ) {
         const ok = await envoyerCanal("reminderAdminWhatsappSentAt", () =>
           whatsapp.sendSubscriptionExpiryAlertToAdminWhatsapp({
@@ -375,6 +383,7 @@ module.exports = {
   estDansLaFenetreDEnvoi,
   expireDemain,
   expireAujourdhui,
+  expireDansTroisHeures,
   DECALAGE_BENIN_H,
   HEURE_MIN,
   HEURE_MAX,
