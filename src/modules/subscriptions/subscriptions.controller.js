@@ -1056,7 +1056,14 @@ async function getAdminDashboard(req, res) {
             },
             linkClients: {
               orderBy: { paidAt: "desc" },
-              take: 50,
+              include: {
+                subscriptionOrder: {
+                  select: {
+                    expiresAt: true,
+                    plan: { select: { aVie: true } },
+                  },
+                },
+              },
             },
             poolLinks: {
               orderBy: { createdAt: "asc" },
