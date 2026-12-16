@@ -402,8 +402,13 @@ async function getAllOrders(req, res) {
     // anciennes disparaissent de l'écran sans aucune erreur.
     const limit = Math.min(250, Math.max(1, Number(req.query.limit) || 20));
 
-    const where = {};
-    if (status) where.status = status.toUpperCase();
+    // Les commandes provisoires et annulées restent nécessaires au flux de
+    // paiement ou à l'historique interne, mais ne sont plus listées dans le
+    // panneau des commandes traitées.
+    const where = { status: { notIn: ["PENDING", "CANCELLED"] } };
+    if (status && !["PENDING", "CANCELLED"].includes(status.toUpperCase())) {
+      where.status = status.toUpperCase();
+    }
     if (search)
       where.OR = [
         { reference: { contains: search, mode: "insensitive" } },
@@ -432,7 +437,7 @@ async function getAllOrders(req, res) {
   }
 }
 
-const VALID_STATUSES = ["PENDING", "CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED", "CANCELLED"];
+const VALID_STATUSES = ["CONFIRMED", "PREPARING", "SHIPPED", "DELIVERED"];
 
 async function updateStatus(req, res) {
   try {
