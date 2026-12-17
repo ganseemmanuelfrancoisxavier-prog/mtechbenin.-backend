@@ -1,4 +1,5 @@
 const prisma = require("../../services/prisma");
+const { Prisma } = require("@prisma/client");
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  Agrégats du panneau d'administration
@@ -147,6 +148,78 @@ async function tableauDeBord(req, res, next) {
   }
 }
 
+
+async function ventesParPeriode(req, res, next) {
+  try {
+    const periode = ["7j", "30j", "12m"].includes(req.query.periode)
+      ? req.query.periode
+      : "30j";
+    const maintenant = new Date();
+    const debut = new Date(Date.UTC(
+      maintenant.getUTCFullYear(),
+      maintenant.getUTCMonth(),
+      maintenant.getUTCDate(),
+    ));
+    const grain = periode === "12m" ? "month" : "day";
+
+    if (periode === "7j") debut.setUTCDate(debut.getUTCDate() - 6);
+    if (periode === "30j") debut.setUTCDate(debut.getUTCDate() - 29);
+    if (periode === "12m") debut.setUTCMonth(debut.getUTCMonth() - 11, 1);
+
+    const lignes = await prisma.$queryRaw`
+      SELECT
+        date_trunc(${grain}, "createdAt") AS periode,
+        COUNT(*)::int AS commandes,
+        COALESCE(SUM(total), 0)::float8 AS chiffre_affaires
+      FROM "Order"
+      WHERE status IN (${Prisma.join(STATUTS_FACTURES)})
+        AND "createdAt" >= ${debut}
+        AND "createdAt" <= ${maintenant}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `;
+
+    const valeurs = new Map(lignes.map((ligne) => {
+      const date = new Date(ligne.periode);
+      const cle = periode === "12m"
+        ? date.toISOString().slice(0, 7)
+        : date.toISOString().slice(0, 10);
+      return [cle, {
+        commandes: Number(ligne.commandes),
+        chiffreAffaires: Number(ligne.chiffre_affaires),
+      }];
+    }));
+
+    const points = [];
+    const curseur = new Date(debut);
+    const fin = periode === "12m"
+      ? new Date(Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), 1))
+      : new Date(Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), maintenant.getUTCDate()));
+    while (curseur <= fin) {
+      const cle = periode === "12m"
+        ? curseur.toISOString().slice(0, 7)
+        : curseur.toISOString().slice(0, 10);
+      points.push({
+        date: cle,
+        ...(valeurs.get(cle) || { commandes: 0, chiffreAffaires: 0 }),
+      });
+      if (periode === "12m") curseur.setUTCMonth(curseur.getUTCMonth() + 1);
+      else curseur.setUTCDate(curseur.getUTCDate() + 1);
+    }
+
+    return res.json({
+      periode,
+      points,
+      totaux: points.reduce((acc, point) => ({
+        commandes: acc.commandes + point.commandes,
+        chiffreAffaires: acc.chiffreAffaires + point.chiffreAffaires,
+      }), { commandes: 0, chiffreAffaires: 0 }),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function badges(req, res, next) {
   try {
     // Séquentiel pour la même raison que le tableau de bord : cette barre
@@ -168,6 +241,7 @@ async function badges(req, res, next) {
 
 module.exports = {
   tableauDeBord,
+  ventesParPeriode,
   badges,
   STATUTS_FACTURES,
   STATUTS_ACTIFS,
