@@ -628,6 +628,12 @@ async function fedapayWebhook(req, res) {
             data: { stockHeld: held.count === 1, status: held.count === 1 ? "BALANCE_DUE" : "WAITING_STOCK" },
           });
         } else {
+          if (reservation.stockHeld) {
+            await prisma.product.updateMany({
+              where: { slug: reservation.productSlug },
+              data: { salesCount: { increment: reservation.quantity } },
+            });
+          }
           await prisma.productReservation.update({
             where: { id: reservation.id },
             data: { status: reservation.stockHeld ? "PAID_READY" : "PAID_WAITING_STOCK" },
