@@ -405,7 +405,7 @@ async function fedapayWebhook(req, res) {
     if (orderRef) {
       order = await prisma.order.findFirst({
         where: { reference: orderRef, status: "PENDING" },
-        include: { items: true },
+        include: { items: true, reservation: true },
       });
       if (order) logger.info(`Commande trouvée par référence : ${orderRef}`);
     }
@@ -614,6 +614,29 @@ async function fedapayWebhook(req, res) {
       where: { id: order.id },
       data: { status: isDeliveryConfirmation ? "CONFIRMED" : "PREPARING", paymentId: payment.id },
     });
+
+    if (order.reservationId && order.reservationPhase) {
+      const reservation = await prisma.productReservation.findUnique({ where: { id: order.reservationId } });
+      if (reservation) {
+        if (order.reservationPhase === "DEPOSIT") {
+          const held = await prisma.product.updateMany({
+            where: { slug: reservation.productSlug, active: true, stock: { gte: reservation.quantity } },
+            data: { stock: { decrement: reservation.quantity } },
+          });
+          await prisma.productReservation.update({
+            where: { id: reservation.id },
+            data: { stockHeld: held.count === 1, status: held.count === 1 ? "BALANCE_DUE" : "WAITING_STOCK" },
+          });
+        } else {
+          await prisma.productReservation.update({
+            where: { id: reservation.id },
+            data: { status: reservation.stockHeld ? "PAID_READY" : "PAID_WAITING_STOCK" },
+          });
+        }
+      }
+      logger.info("Paiement de réservation confirmé", { reservationId: order.reservationId, phase: order.reservationPhase, orderRef: order.reference });
+      return;
+    }
 
     if (order.couponCode) {
       await prisma.coupon

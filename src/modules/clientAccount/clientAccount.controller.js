@@ -5,6 +5,8 @@ const redis = require("../../services/redis");
 const whatsapp = require("../../services/whatsapp");
 const email = require("../../services/email");
 const logger = require("../../utils/logger");
+const { computeUnitPrice } = require("../products/pricing");
+const { generateOrderRef } = require("../../utils/generateRef");
 
 const CODE_TTL_SECONDS = 5 * 60;
 const CODE_COOLDOWN_SECONDS = 60;
@@ -236,4 +238,146 @@ async function getOrders(req, res) {
   }
 }
 
-module.exports = { demanderCode, verifierCode, refresh, logout, getMe, getOrders };
+async function createReservation(req, res) {
+  try {
+    const productSlug = String(req.body?.productSlug || "").trim();
+    const quantity = Number(req.body?.quantity || 1);
+    const selectedVariants = Array.isArray(req.body?.variants) ? req.body.variants : [];
+    if (!productSlug || !Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+      return res.status(400).json({ error: "Produit ou quantité invalide." });
+    }
+    const product = await prisma.product.findUnique({
+      where: { slug: productSlug },
+      include: { variantTypes: { orderBy: { sortOrder: "asc" }, include: { options: { orderBy: { sortOrder: "asc" } } } } },
+    });
+    if (!product || !product.active) return res.status(404).json({ error: "Produit introuvable." });
+    const price = computeUnitPrice({ basePrice: product.price, variantTypes: product.variantTypes, selected: selectedVariants });
+    if (!price.ok) return res.status(400).json({ error: price.erreur });
+    if (Number(req.body?.unitPrice) !== price.unitPrice) {
+      return res.status(409).json({ error: "Le prix a changé. Actualisez la page puis réessayez." });
+    }
+    const totalPrice = price.unitPrice * quantity;
+    const depositAmount = Math.ceil(totalPrice / 2);
+    const reference = generateOrderRef();
+    const result = await prisma.$transaction(async (tx) => {
+      const reservation = await tx.productReservation.create({
+        data: {
+          reference, clientWhatsapp: req.client.whatsapp, productSlug,
+          productName: product.name, quantity, unitPrice: price.unitPrice,
+          totalPrice, depositAmount, variants: selectedVariants,
+          status: "DEPOSIT_PENDING",
+        },
+      });
+      const order = await tx.order.create({
+        data: {
+          reference, guestName: req.client.name || "Client", guestWhatsapp: req.client.whatsapp,
+          subtotal: depositAmount, total: depositAmount, paymentMode: "reservation_deposit",
+          reservationId: reservation.id, reservationPhase: "DEPOSIT",
+          items: { create: [{
+            productSlug, productName: product.name, quantity,
+            unitPrice: price.unitPrice, totalPrice: depositAmount, variants: selectedVariants,
+          }] },
+        },
+      });
+      return { reservation, order };
+    });
+    return res.status(201).json({
+      reservationId: result.reservation.id, reference, orderRef: result.order.reference,
+      totalPrice, depositAmount, remainingAmount: totalPrice - depositAmount,
+      stockAvailable: product.stock >= quantity,
+    });
+  } catch (err) {
+    logger.error("Erreur création réservation", { err: err.message });
+    return res.status(500).json({ error: "Impossible de créer la réservation." });
+  }
+}
+
+async function getReservations(req, res) {
+  try {
+    const rows = await prisma.productReservation.findMany({
+      where: { clientWhatsapp: req.client.whatsapp },
+      orderBy: { createdAt: "desc" },
+      include: { orders: { include: { payment: true }, orderBy: { createdAt: "asc" } } },
+    });
+    const slugs = [...new Set(rows.map((row) => row.productSlug))];
+    const products = await prisma.product.findMany({ where: { slug: { in: slugs } }, select: { slug: true, stock: true, active: true } });
+    const stockBySlug = new Map(products.map((product) => [product.slug, product]));
+    return res.json({ reservations: rows.map((row) => {
+      const depositOrder = row.orders.find((order) => order.reservationPhase === "DEPOSIT");
+      const balanceOrder = row.orders.find((order) => order.reservationPhase === "BALANCE");
+      const depositPaid = depositOrder?.payment?.status === "CONFIRMED";
+      const balancePaid = balanceOrder?.payment?.status === "CONFIRMED";
+      const stock = stockBySlug.get(row.productSlug);
+      return {
+        id: row.id, reference: row.reference, productSlug: row.productSlug,
+        productName: row.productName, quantity: row.quantity, unitPrice: row.unitPrice,
+        totalPrice: row.totalPrice, depositAmount: row.depositAmount,
+        remainingAmount: row.totalPrice - row.depositAmount, status: row.status,
+        stockAvailable: Boolean(stock?.active && stock.stock >= row.quantity) || row.stockHeld,
+        depositPaid, balancePaid, createdAt: row.createdAt,
+        depositOrderRef: depositOrder?.reference || null,
+        balanceOrderRef: balanceOrder?.reference || null,
+        balanceOrderStatus: balanceOrder?.status || null,
+      };
+    }) });
+  } catch (err) {
+    logger.error("Erreur chargement réservations client", { err: err.message });
+    return res.status(500).json({ error: "Impossible de charger vos réservations." });
+  }
+}
+
+async function createReservationBalance(req, res) {
+  const reservationId = String(req.params.id || "");
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const reservation = await tx.productReservation.findFirst({
+        where: { id: reservationId, clientWhatsapp: req.client.whatsapp },
+        include: { orders: { include: { payment: true } } },
+      });
+      if (!reservation) return { error: "Réservation introuvable.", status: 404 };
+      const depositOrder = reservation.orders.find((order) => order.reservationPhase === "DEPOSIT");
+      if (depositOrder?.payment?.status !== "CONFIRMED") return { error: "L’acompte doit être payé avant le solde.", status: 409 };
+      if (reservation.orders.some((order) => order.reservationPhase === "BALANCE" && order.payment?.status === "CONFIRMED")) {
+        return { error: "Le solde est déjà payé.", status: 409 };
+      }
+      const pendingBalance = reservation.orders.find((order) => order.reservationPhase === "BALANCE" && order.status === "PENDING");
+      if (pendingBalance) return { orderRef: pendingBalance.reference, amount: pendingBalance.total };
+      if (!reservation.stockHeld) {
+        const held = await tx.product.updateMany({
+          where: { slug: reservation.productSlug, active: true, stock: { gte: reservation.quantity } },
+          data: { stock: { decrement: reservation.quantity } },
+        });
+        if (held.count !== 1) {
+          await tx.productReservation.update({ where: { id: reservation.id }, data: { status: "WAITING_STOCK" } });
+          return { error: "Le produit n’est pas encore disponible en quantité suffisante. Votre acompte reste attaché à cette réservation.", status: 409 };
+        }
+      }
+      const amount = reservation.totalPrice - reservation.depositAmount;
+      const reference = generateOrderRef();
+      await tx.order.create({
+        data: {
+          reference, guestName: req.client.name || "Client", guestWhatsapp: req.client.whatsapp,
+          subtotal: amount, total: amount, paymentMode: "reservation_balance",
+          reservationId: reservation.id, reservationPhase: "BALANCE",
+          items: { create: [{
+            productSlug: reservation.productSlug, productName: reservation.productName,
+            quantity: reservation.quantity, unitPrice: reservation.unitPrice, totalPrice: amount,
+            variants: reservation.variants || [],
+          }] },
+        },
+      });
+      await tx.productReservation.update({
+        where: { id: reservation.id },
+        data: { stockHeld: true, status: "BALANCE_PENDING" },
+      });
+      return { orderRef: reference, amount };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.status(201).json(result);
+  } catch (err) {
+    logger.error("Erreur création paiement du solde réservation", { err: err.message });
+    return res.status(500).json({ error: "Impossible de préparer le paiement du solde." });
+  }
+}
+
+module.exports = { demanderCode, verifierCode, refresh, logout, getMe, getOrders, createReservation, getReservations, createReservationBalance };

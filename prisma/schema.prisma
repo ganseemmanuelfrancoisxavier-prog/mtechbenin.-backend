@@ -34,16 +34,20 @@ model Order {
   referralCode  String?
   status        OrderStatus @default(PENDING)
   paymentId     String?     @unique
+  reservationId String?
+  reservationPhase String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
   items   OrderItem[]
   payment Payment?
+  reservation ProductReservation? @relation(fields: [reservationId], references: [id])
   coupon  Coupon?     @relation(fields: [couponCode], references: [code])
 
   @@index([guestWhatsapp])
   @@index([status])
   @@index([createdAt])
+  @@index([reservationId, reservationPhase])
 }
 
 enum OrderStatus {
@@ -67,6 +71,27 @@ model OrderItem {
   order       Order  @relation(fields: [orderId], references: [id])
 
   @@index([orderId])
+}
+
+model ProductReservation {
+  id             String   @id @default(cuid())
+  reference      String   @unique
+  clientWhatsapp String
+  productSlug    String
+  productName    String
+  quantity       Int
+  unitPrice      Int
+  totalPrice     Int
+  depositAmount  Int
+  variants       Json?
+  status         String   @default("DEPOSIT_PENDING")
+  stockHeld      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  orders         Order[]
+
+  @@index([clientWhatsapp, createdAt])
+  @@index([productSlug, status])
 }
 
 // ── Paiements ─────────────────────────────────────────────────────────────────
