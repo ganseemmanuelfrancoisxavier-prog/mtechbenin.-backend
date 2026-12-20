@@ -168,7 +168,7 @@ async function sendLinkAccess({ clientEmail, clientName, serviceName, link }) {
   if (!to) return false;
   return envoyer({
     to,
-    subject: `🔗 Votre accès ${serviceName} — MTECHBENIN`,
+    subject: `Votre accès ${serviceName} — MTECHBENIN`,
     html: emails.renderLinkAccess({ clientName, serviceName, link }),
     contexte: `lien d'accès ${serviceName}`,
   });
