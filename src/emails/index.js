@@ -311,19 +311,24 @@ function renderLinkAccess({ clientName, serviceName, link }) {
   } catch (_) {}
 
   const body = `
-    <p style="font-size:24px;font-weight:700;color:#1D1D1F;margin:0 0 12px;">Votre lien d'accès est prêt ! ✅</p>
+    <p style="font-size:24px;font-weight:700;color:#1D1D1F;margin:0 0 16px;">Votre accès est prêt</p>
     <p style="font-size:15px;color:#3D3D3F;margin:6px 0;">Bonjour <strong>${esc(clientName)}</strong>,</p>
-    <p style="font-size:15px;color:#3D3D3F;margin:6px 0;">Votre accès <strong>${esc(serviceName)}</strong> est disponible. Cliquez sur le bouton ci-dessous pour y accéder.</p>
-    <div style="text-align:center;margin:32px 0;">
+    <p style="font-size:15px;color:#3D3D3F;margin:6px 0;line-height:1.6;">
+      Votre accès à <strong>${esc(serviceName)}</strong> est maintenant disponible.
+      Utilisez le bouton ci-dessous pour y accéder.
+    </p>
+    <div style="text-align:center;margin:28px 0;">
       <a href="${esc(safeLink)}"
-         style="background:#1D1D1F;color:#ffffff;padding:14px 36px;border-radius:8px;text-decoration:none;font-weight:600;font-size:16px;display:inline-block;">
-        Accéder maintenant →
+         style="background:#1D1D1F;color:#ffffff;padding:14px 36px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px;display:inline-block;">
+        Accéder maintenant
       </a>
     </div>
-    <p style="font-size:12px;color:#9CA3AF;margin:4px 0;">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :</p>
-    <p style="font-size:12px;color:#6E6E73;margin:4px 0;word-break:break-all;">${esc(safeLink)}</p>`;
+    <p style="font-size:13px;color:#3D3D3F;margin:16px 0 4px;font-weight:600;">Lien d’accès personnel</p>
+    <p style="font-size:12px;color:#6E6E73;margin:4px 0;word-break:break-all;">${esc(safeLink)}</p>
+    <p style="font-size:13px;color:#6E6E73;margin:16px 0 0;">Pour votre sécurité, ne partagez pas ce lien.</p>
+    <p style="font-size:14px;color:#3D3D3F;margin:24px 0 0;font-weight:600;">L’équipe MTECHBENIN</p>`;
 
-  return layout(`Votre accès ${serviceName} est disponible ✅`, body);
+  return layout(`Votre accès ${serviceName} est prêt — MTECHBENIN`, body);
 }
 
 // ─── Rappel d'expiration d'abonnement ─────────────────────────────────────────
