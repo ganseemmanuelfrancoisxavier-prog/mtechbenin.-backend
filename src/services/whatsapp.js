@@ -898,6 +898,7 @@ module.exports = {
   sendStockEpuiseAlert,
   sendConfigurationAbonnementManquanteAlert,
   sendLinkAccessNotifToAdmin,
+  prepareLinkAccessUrl,
   sendLinkAccess,
   sendSubscriptionExpiryReminderWhatsapp,
   sendSubscriptionExpiryAlertToAdminWhatsapp,
