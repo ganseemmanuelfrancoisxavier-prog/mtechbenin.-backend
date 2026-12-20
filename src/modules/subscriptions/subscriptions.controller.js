@@ -803,6 +803,12 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
       );
 
       if (lienReserve) {
+        // Une URL publique unique est préparée puis reprise à l'identique dans les deux messages.
+        const lienPartage = await whatsapp.prepareLinkAccessUrl({
+          serviceName: plan.service.name,
+          link: lienReserve.link,
+        });
+
         // Les deux envois sont tentés indépendamment : une session WhatsApp
         // tombée ne doit pas empêcher l'e-mail de partir, et l'inverse.
         const whatsappOk = await whatsapp
@@ -810,14 +816,13 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
             clientWhatsapp: recipientWhatsapp,
             clientName: recipientName,
             serviceName: plan.service.name,
-            link: lienReserve.link,
+            link: lienPartage,
+            linkPrepared: true,
             imageUrl: plan.linkImageUrl || null,
           })
           .catch(() => false);
 
-        // Envoie le même lien par e-mail en plus de WhatsApp. Le retour
-        // positif de WhatsApp confirme sa prise en charge par le serveur,
-        // pas sa réception sur le téléphone ; l'e-mail fournit un second canal.
+        // Envoie exactement la même URL par e-mail en plus de WhatsApp.
         const emailOk =
           order.guestEmail && !isGift
             ? await emailSvc
@@ -825,7 +830,7 @@ async function assignSubscriptionFromOrderItem({ planId, order, paidAt }) {
                   clientEmail: order.guestEmail,
                   clientName: recipientName,
                   serviceName: plan.service.name,
-                  link: lienReserve.link,
+                  link: lienPartage,
                 })
                 .catch(() => false)
             : false;
@@ -3418,12 +3423,18 @@ async function sendLinkToClient(req, res) {
     // code précédent, revenait à marquer « envoyé » une ligne dont rien n'était
     // parti — session WhatsApp tombée et client sans e-mail, l'admin voyait une
     // confirmation verte et la ligne quittait la file pour toujours.
+    const lienPartage = await whatsapp.prepareLinkAccessUrl({
+      serviceName: client.plan.service.name,
+      link,
+    });
+
     const whatsappOk = await whatsapp
       .sendLinkAccess({
         clientWhatsapp: client.whatsapp,
         clientName: client.name,
         serviceName: client.plan.service.name,
-        link,
+        link: lienPartage,
+        linkPrepared: true,
         imageUrl,
       })
       .catch(() => false);
@@ -3434,7 +3445,7 @@ async function sendLinkToClient(req, res) {
             clientEmail: client.email,
             clientName: client.name,
             serviceName: client.plan.service.name,
-            link,
+            link: lienPartage,
           })
           .catch(() => false)
       : false;
