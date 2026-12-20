@@ -346,35 +346,59 @@ async function sendSubscriptionNotifToAdmin({
   return sendMessage(vendorPhone, message);
 }
 
+// Prépare le lien public une seule fois pour qu'il soit identique dans WhatsApp et l'e-mail.
+async function prepareLinkAccessUrl({ serviceName, link }) {
+  const appleServiceName = String(serviceName || "Apple").trim().slice(0, 80) || "Apple";
+  if (!/apple|pack\s+apple/i.test(appleServiceName)) return link;
+
+  const baseUrl = String(
+    process.env.APPLE_MUSIC_LINK_BASE_URL || "https://mtechbenin.com",
+  ).replace(/\/+$/, "");
+
+  try {
+    const parsed = new URL(link);
+    const base = new URL(baseUrl);
+    if (parsed.origin === base.origin && /^\/apple-access\/[A-Za-z0-9_-]+$/.test(parsed.pathname)) {
+      return link;
+    }
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname !== "setup.icloud.com" ||
+      parsed.pathname !== "/family/messages"
+    ) {
+      throw new Error("Lien d’invitation Apple inattendu");
+    }
+
+    const token = randomBytes(10).toString("base64url");
+    await redis.set(
+      `apple-invite:${token}`,
+      JSON.stringify({ target: link, serviceName: appleServiceName }),
+      { ex: 60 * 60 * 24 * 365 },
+    );
+    return `${baseUrl}/apple-access/${token}`;
+  } catch (err) {
+    logger.warn("Lien Apple non transformé", { err: err.message });
+    return link;
+  }
+}
+
 // ── Lien d'accès → CLIENT ─────────────────────────────────────────────────────
-async function sendLinkAccess({ clientWhatsapp, clientName, serviceName, link, imageUrl = null }) {
+async function sendLinkAccess({ clientWhatsapp, clientName, serviceName, link, imageUrl = null, linkPrepared = false }) {
   const appleServiceName = String(serviceName || "Apple").trim().slice(0, 80) || "Apple";
   if (/apple|pack\s+apple/i.test(appleServiceName)) {
-    let appleLink = link;
+    const appleLink = linkPrepared ? link : await prepareLinkAccessUrl({ serviceName: appleServiceName, link });
     let linkPreview = null;
 
-    try {
-      const parsed = new URL(link);
-      if (
-        parsed.protocol !== "https:" ||
-        parsed.hostname !== "setup.icloud.com" ||
-        parsed.pathname !== "/family/messages"
-      ) {
-        throw new Error("Lien d’invitation Apple inattendu");
-      }
+    if (!imageUrl) {
+      try {
+        const parsed = new URL(appleLink);
+        const baseUrl = String(
+          process.env.APPLE_MUSIC_LINK_BASE_URL || "https://mtechbenin.com",
+        ).replace(/\/+$/, "");
+        if (parsed.origin !== new URL(baseUrl).origin || !/^\/apple-access\/[A-Za-z0-9_-]+$/.test(parsed.pathname)) {
+          throw new Error("Lien public Apple inattendu");
+        }
 
-      const token = randomBytes(10).toString("base64url");
-      await redis.set(
-        `apple-invite:${token}`,
-        JSON.stringify({ target: link, serviceName: appleServiceName }),
-        { ex: 60 * 60 * 24 * 365 },
-      );
-      const baseUrl = String(
-        process.env.APPLE_MUSIC_LINK_BASE_URL || "https://mtechbenin.com",
-      ).replace(/\/+$/, "");
-      appleLink = `${baseUrl}/apple-access/${token}`;
-
-      if (!imageUrl) {
         const previewImageUrl = "https://www.mtechbenin.com/images/categories/abonnements.jpg";
         const response = await fetch(previewImageUrl, { signal: AbortSignal.timeout(8000) });
         if (!response.ok) throw new Error(`Image aperçu indisponible (${response.status})`);
@@ -393,12 +417,9 @@ async function sendLinkAccess({ clientWhatsapp, clientName, serviceName, link, i
           jpegThumbnail: thumbnail,
           originalThumbnailUrl: previewImageUrl,
         };
+      } catch (err) {
+        logger.warn("Aperçu Apple indisponible — conservation du lien partagé", { err: err.message });
       }
-    } catch (err) {
-      logger.warn("Aperçu Apple indisponible — envoi du lien direct", {
-        err: err.message,
-      });
-      appleLink = link;
     }
 
     const isPack = /\bpack\b/i.test(appleServiceName);
