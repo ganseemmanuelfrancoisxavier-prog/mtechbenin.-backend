@@ -3,16 +3,16 @@ import { Layout } from './components/Layout.jsx';
 
 export function LinkAccessEmail({ clientName, serviceName, link }) {
   return (
-    <Layout preview={`Votre accès ${serviceName} est disponible ✅`}>
-      <Text style={h1}>Votre lien d'accès est prêt ! ✅</Text>
+    <Layout preview={`Votre accès ${serviceName} est prêt`}>
+      <Text style={h1}>Votre accès est prêt</Text>
       <Text style={p}>Bonjour <strong>{clientName}</strong>,</Text>
       <Text style={p}>
-        Votre accès <strong>{serviceName}</strong> est disponible.
-        Cliquez sur le bouton ci-dessous pour y accéder.
+        Votre accès à <strong>{serviceName}</strong> est maintenant disponible.
+        Utilisez le bouton ci-dessous pour y accéder.
       </Text>
 
       <Section style={{ textAlign: 'center', margin: '32px 0' }}>
-        <Button href={link} style={cta}>Accéder maintenant →</Button>
+        <Button href={link} style={cta}>Accéder maintenant</Button>
       </Section>
 
       <Text style={hint}>
