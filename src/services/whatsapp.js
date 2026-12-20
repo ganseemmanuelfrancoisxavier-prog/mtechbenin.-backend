@@ -384,65 +384,22 @@ async function prepareLinkAccessUrl({ serviceName, link }) {
 
 // ── Lien d'accès → CLIENT ─────────────────────────────────────────────────────
 async function sendLinkAccess({ clientWhatsapp, clientName, serviceName, link, imageUrl = null, linkPrepared = false }) {
-  const appleServiceName = String(serviceName || "Apple").trim().slice(0, 80) || "Apple";
-  if (/apple|pack\s+apple/i.test(appleServiceName)) {
-    const appleLink = linkPrepared ? link : await prepareLinkAccessUrl({ serviceName: appleServiceName, link });
-    let linkPreview = null;
-
-    if (!imageUrl) {
-      try {
-        const parsed = new URL(appleLink);
-        const baseUrl = String(
-          process.env.APPLE_MUSIC_LINK_BASE_URL || "https://mtechbenin.com",
-        ).replace(/\/+$/, "");
-        if (parsed.origin !== new URL(baseUrl).origin || !/^\/apple-access\/[A-Za-z0-9_-]+$/.test(parsed.pathname)) {
-          throw new Error("Lien public Apple inattendu");
-        }
-
-        const previewImageUrl = "https://www.mtechbenin.com/images/categories/abonnements.jpg";
-        const response = await fetch(previewImageUrl, { signal: AbortSignal.timeout(8000) });
-        if (!response.ok) throw new Error(`Image aperçu indisponible (${response.status})`);
-        const thumbnail = Buffer.from(await response.arrayBuffer());
-        if (thumbnail.length > 200_000) throw new Error("Image aperçu trop volumineuse");
-
-        const isPack = /\bpack\b/i.test(appleServiceName);
-        const accessTitle = isPack
-          ? `Votre abonnement ${appleServiceName} est prêt`
-          : `Votre invitation ${appleServiceName} est prête`;
-        linkPreview = {
-          "canonical-url": appleLink,
-          "matched-text": appleLink,
-          title: accessTitle,
-          description: `Touchez l’aperçu pour ouvrir votre ${isPack ? "abonnement" : "invitation"} ${appleServiceName}.`,
-          jpegThumbnail: thumbnail,
-          originalThumbnailUrl: previewImageUrl,
-        };
-      } catch (err) {
-        logger.warn("Aperçu Apple indisponible — conservation du lien partagé", { err: err.message });
-      }
-    }
-
-    const isPack = /\bpack\b/i.test(appleServiceName);
-    const isAppleMusic = /apple\s*music/i.test(appleServiceName);
-    const accessTitle = isAppleMusic
-      ? "Votre accès Apple Music est prêt"
-      : isPack
-        ? `Votre abonnement ${appleServiceName} est prêt`
-        : `Votre invitation ${appleServiceName} est prête`;
-    const caption = assembler([
-      gras(accessTitle),
-      "Cliquez sur le lien ci-dessus pour y accéder.",
-      imageUrl ? appleLink : null,
-      ``,
-      gras("L'équipe MTECHBENIN"),
-    ]);
-    if (imageUrl) return sendPhotoWithCaption(clientWhatsapp, imageUrl, caption);
-    return sendMessage(clientWhatsapp, assembler([appleLink, caption]), linkPreview ? { linkPreview } : {});
-  }
+  const nom = String(clientName || "").trim();
+  const service = String(serviceName || "votre abonnement").trim();
+  const appleServiceName = service.slice(0, 80) || "Apple";
+  const estApple = /apple|pack\s+apple/i.test(appleServiceName);
+  const lienAcces = estApple && !linkPrepared
+    ? await prepareLinkAccessUrl({ serviceName: appleServiceName, link })
+    : link;
 
   const message = assembler([
-    gras(`Votre accès ${serviceName} est prêt`),
-    `Lien : ${link}`,
+    gras(`Votre accès ${service} est prêt`),
+    nom ? `Bonjour ${nom},` : "Bonjour,",
+    `Votre accès ${service} est disponible.`,
+    `Pour y accéder, ouvrez le lien personnel ci-dessous.`,
+    lienAcces,
+    ``,
+    gras("Ce lien est personnel. Merci de ne pas le partager."),
     ``,
     SIGNATURE,
   ]);
