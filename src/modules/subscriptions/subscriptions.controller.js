@@ -3524,9 +3524,9 @@ async function sendCustomOrderReminderNow(req, res) {
     if (!order) return res.status(404).json({ error: "Commande introuvable" });
     const message = String(req.body?.message || order.customReminderText || "").trim();
     if (!message) return res.status(400).json({ error: "Saisissez le texte du rappel" });
-    const results = { whatsapp: false, email: false };
-    results.whatsapp = await whatsapp.sendMessage(order.clientWhatsapp, message);
-    if (order.clientEmail) results.email = await emailSvc.sendCustomSubscriptionReminder({ clientEmail: order.clientEmail, clientName: order.clientName, serviceName: order.service?.name || "votre service", message });
+    const results = { whatsapp: Boolean(order.reminderWhatsappSentAt), email: Boolean(order.clientEmail && order.reminderSentAt) };
+    if (!order.reminderWhatsappSentAt) results.whatsapp = await whatsapp.sendMessage(order.clientWhatsapp, message);
+    if (order.clientEmail && !order.reminderSentAt) results.email = await emailSvc.sendCustomSubscriptionReminder({ clientEmail: order.clientEmail, clientName: order.clientName, serviceName: order.service?.name || "votre service", message });
     await prisma.subscriptionOrder.update({ where: { id: order.id }, data: { customReminderText: message, ...(results.whatsapp ? { reminderWhatsappSentAt: new Date() } : {}), ...(results.email ? { reminderSentAt: new Date() } : {}) } });
     if (!results.whatsapp && !results.email) return res.status(502).json({ error: "Aucun rappel n’a pu être envoyé", results });
     return res.json({ results });
@@ -3550,7 +3550,7 @@ async function setOrderExpiry(req, res) {
 
     const existante = await prisma.subscriptionOrder.findUnique({
       where: { id: req.params.id },
-      select: { expiresAt: true, plan: { select: { aVie: true } } },
+      select: { expiresAt: true, customReminderText: true, plan: { select: { aVie: true } } },
     });
     if (!existante) {
       return res.status(404).json({ error: "Commande introuvable" });
@@ -3592,9 +3592,12 @@ async function setOrderExpiry(req, res) {
     if (Object.prototype.hasOwnProperty.call(req.body, "customReminderText")) {
       const text = typeof customReminderText === "string" ? customReminderText.trim() : "";
       if (text.length > 3000) return res.status(400).json({ error: "Le message ne peut pas dépasser 3 000 caractères" });
-      data.customReminderText = text || null;
-      data.reminderSentAt = null;
-      data.reminderWhatsappSentAt = null;
+      const normalizedText = text || null;
+      data.customReminderText = normalizedText;
+      if (normalizedText !== existante.customReminderText) {
+        data.reminderSentAt = null;
+        data.reminderWhatsappSentAt = null;
+      }
     }
     if (dateChangee) {
       data.reminderSentAt = null;
