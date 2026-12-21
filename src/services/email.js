@@ -135,7 +135,15 @@ async function sendSubscriptionCredentials({ clientEmail, clientName, serviceNam
 // l'appelle (`workers/subscriptionExpiry.js`) ne relâche sa revendication que
 // si cette fonction rend `false` : un faux succès y marquerait le client comme
 // prévenu définitivement, sans qu'aucun e-mail soit parti.
-async function sendSubscriptionExpiryReminder({ clientEmail, clientName, serviceName, planLabel, expiresAt, serviceSlug }) {
+async function sendCustomSubscriptionReminder({ clientEmail, clientName, serviceName, message }) {
+  const to = clientEmail ? getRecipient(clientEmail) : null;
+  if (!to) return false;
+  const escape = (v) => String(v || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#171717"><h1 style="font-size:22px">Rappel concernant votre abonnement</h1><p>Bonjour ${escape(clientName)},</p><p>${escape(message)}</p><p style="color:#666">${escape(serviceName)} · MTECHBENIN</p></div>`;
+  return envoyer({ to, subject: `Rappel concernant votre abonnement ${serviceName} — MTECHBENIN`, html, contexte: `rappel personnalisé ${serviceName}` });
+}
+
+async function sendSubscriptionExpiryReminder({ clientEmail, clientName, serviceName, planLabel, expiresAt, serviceSlug, customMessage }) {
   const to = clientEmail ? getRecipient(clientEmail) : null;
   if (!to) {
     logger.info(`Rappel d'expiration ignoré : aucune adresse e-mail (${serviceName})`);
@@ -146,7 +154,9 @@ async function sendSubscriptionExpiryReminder({ clientEmail, clientName, service
   // envoyer que d'annoncer au client une date fausse ou un « Invalid Date ».
   let html;
   try {
-    html = emails.renderSubExpiryReminder({ clientName, serviceName, planLabel, expiresAt, serviceSlug });
+    html = customMessage
+      ? `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#171717"><h1 style="font-size:22px">Rappel concernant votre abonnement</h1><p>Bonjour ${String(clientName || "").replace(/[&<>"']/g, "")},</p><p>${String(customMessage).replace(/[&<>"']/g, "")}</p><p style="color:#666">${String(serviceName || "").replace(/[&<>"']/g, "")} · MTECHBENIN</p></div>`
+      : emails.renderSubExpiryReminder({ clientName, serviceName, planLabel, expiresAt, serviceSlug });
   } catch (err) {
     logger.error("Rappel d'expiration non rendu — date illisible", {
       serviceName,
@@ -239,6 +249,7 @@ module.exports = {
   sendAdminLinkIncident,
   sendSubscriptionCredentials,
   sendSubscriptionExpiryReminder,
+  sendCustomSubscriptionReminder,
   sendLinkAccess,
   sendOTPToClient,
   sendOTPNotifToAdmin,
