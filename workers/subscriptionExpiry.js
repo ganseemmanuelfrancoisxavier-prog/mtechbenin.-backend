@@ -199,8 +199,8 @@ async function envoyerRappelsDus(now = new Date()) {
       status: "CONFIRMED",
       OR: [
         { reminderSentAt: null, clientEmail: { not: null } },
-        { reminderWhatsapp3hSentAt: null, clientWhatsapp: { not: null } },
-        { reminderAdminWhatsappSentAt: null, clientWhatsapp: { not: null } },
+        { reminderWhatsapp3hSentAt: null, clientWhatsapp: { not: "" } },
+        { reminderAdminWhatsappSentAt: null, clientWhatsapp: { not: "" } },
       ],
       expiresAt: { not: null, gte: debut, lte: fin },
     },
