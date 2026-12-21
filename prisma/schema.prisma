@@ -534,6 +534,7 @@ model SubscriptionOrder {
   expiresAt      DateTime?
   // Date à laquelle le rappel par e-mail a été envoyé.
   reminderSentAt DateTime?
+  customReminderText String?
   // Date à laquelle le rappel WhatsApp a été envoyé, suivie séparément pour
   // permettre de réessayer un canal sans dupliquer l'autre.
   reminderWhatsappSentAt DateTime?
