@@ -199,7 +199,7 @@ async function envoyerRappelsDus(now = new Date()) {
       status: "CONFIRMED",
       OR: [
         { reminderSentAt: null, clientEmail: { not: null } },
-        { reminderWhatsapp3hSentAt: null, clientWhatsapp: { not: "" } },
+        { reminderWhatsappSentAt: null, clientWhatsapp: { not: "" } },
         { reminderAdminWhatsappSentAt: null, clientWhatsapp: { not: "" } },
       ],
       expiresAt: { not: null, gte: debut, lte: fin },
@@ -219,8 +219,8 @@ async function envoyerRappelsDus(now = new Date()) {
     // recevoir leur rappel.
     try {
       const expirationAujourdhui = expireAujourdhui(o.expiresAt, now);
-      const rappelTroisHeures = expireDansTroisHeures(o.expiresAt, now);
-      if (!expirationAujourdhui && !rappelTroisHeures) {
+      const rappelVeille = expireDemain(o.expiresAt, now);
+      if (!expirationAujourdhui && !rappelVeille) {
         ignores++;
         continue;
       }
@@ -231,6 +231,7 @@ async function envoyerRappelsDus(now = new Date()) {
         planLabel: o.plan?.label || "",
         expiresAt: o.expiresAt,
         serviceSlug: o.service?.slug,
+        customMessage: o.customReminderText,
       };
 
       // Chaque canal a son propre horodatage : un échec WhatsApp peut être
@@ -273,7 +274,7 @@ async function envoyerRappelsDus(now = new Date()) {
       };
 
       let rappelEnvoye = false;
-      if (expirationAujourdhui && o.clientEmail && !o.reminderSentAt) {
+      if (rappelVeille && o.clientEmail && !o.reminderSentAt) {
         const ok = await envoyerCanal("reminderSentAt", () =>
           sendSubscriptionExpiryReminder({
             clientEmail: o.clientEmail,
@@ -286,13 +287,11 @@ async function envoyerRappelsDus(now = new Date()) {
         }
       }
 
-      if (rappelTroisHeures && o.clientWhatsapp && !o.reminderWhatsapp3hSentAt) {
-        const ok = await envoyerCanal("reminderWhatsapp3hSentAt", () =>
-          whatsapp.sendSubscriptionExpiryReminderWhatsapp({
-            clientWhatsapp: o.clientWhatsapp,
-            expiresAt: o.expiresAt,
-            ...rappel,
-          }),
+      if (rappelVeille && o.clientWhatsapp && !o.reminderWhatsappSentAt) {
+        const ok = await envoyerCanal("reminderWhatsappSentAt", () =>
+          o.customReminderText
+            ? whatsapp.sendMessage(o.clientWhatsapp, o.customReminderText)
+            : whatsapp.sendSubscriptionExpiryReminderWhatsapp({ clientWhatsapp: o.clientWhatsapp, expiresAt: o.expiresAt, ...rappel }),
         );
         if (ok) {
           whatsappEnvoyes++;
