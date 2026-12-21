@@ -172,7 +172,7 @@ async function ventesParPeriode(req, res, next) {
         COUNT(*)::int AS commandes,
         COALESCE(SUM(total), 0)::float8 AS chiffre_affaires
       FROM "Order"
-      WHERE status IN (${Prisma.join(STATUTS_FACTURES)})
+      WHERE status::text IN (${Prisma.join(STATUTS_FACTURES)})
         AND "createdAt" >= ${debut}
         AND "createdAt" <= ${maintenant}
       GROUP BY 1
