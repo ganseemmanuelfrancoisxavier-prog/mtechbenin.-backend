@@ -32,6 +32,7 @@ const {
   deleteLinkClient,
   sendLinkToClient,
   setOrderExpiry,
+  sendCustomOrderReminderNow,
   setFamilyAccountClient,
   listerComptes,
   creerCompte,
@@ -60,6 +61,7 @@ router.get("/admin/dashboard", isAdmin, getAdminDashboard);
 router.get("/admin/orders", isAdmin, getAllOrders);
 router.delete("/admin/orders/:id", isAdmin, deleteOrder);
 router.patch("/admin/orders/:id/expiry", isAdmin, setOrderExpiry);
+router.post("/admin/orders/:id/reminder/send", isAdmin, sendCustomOrderReminderNow);
 router.patch("/admin/category-order", isAdmin, updateCategoryOrder);
 router.patch("/admin/service-order", isAdmin, updateServiceOrder);
 
