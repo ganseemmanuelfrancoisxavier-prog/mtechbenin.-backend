@@ -3518,9 +3518,27 @@ async function sendLinkToClient(req, res) {
   }
 }
 
+async function sendCustomOrderReminderNow(req, res) {
+  try {
+    const order = await prisma.subscriptionOrder.findUnique({ where: { id: req.params.id }, include: { service: true } });
+    if (!order) return res.status(404).json({ error: "Commande introuvable" });
+    const message = String(req.body?.message || order.customReminderText || "").trim();
+    if (!message) return res.status(400).json({ error: "Saisissez le texte du rappel" });
+    const results = { whatsapp: false, email: false };
+    results.whatsapp = await whatsapp.sendMessage(order.clientWhatsapp, message);
+    if (order.clientEmail) results.email = await emailSvc.sendCustomSubscriptionReminder({ clientEmail: order.clientEmail, clientName: order.clientName, serviceName: order.service?.name || "votre service", message });
+    await prisma.subscriptionOrder.update({ where: { id: order.id }, data: { customReminderText: message, ...(results.whatsapp ? { reminderWhatsappSentAt: new Date() } : {}), ...(results.email ? { reminderSentAt: new Date() } : {}) } });
+    if (!results.whatsapp && !results.email) return res.status(502).json({ error: "Aucun rappel n’a pu être envoyé", results });
+    return res.json({ results });
+  } catch (err) {
+    logger.error("Erreur envoi manuel rappel abonnement", { err: err.message });
+    return res.status(500).json({ error: "Envoi du rappel impossible" });
+  }
+}
+
 async function setOrderExpiry(req, res) {
   try {
-    const { expiresAt } = req.body;
+    const { expiresAt, customReminderText } = req.body;
     let valeur = null;
     if (expiresAt) {
       const d = new Date(expiresAt);
@@ -3571,6 +3589,13 @@ async function setOrderExpiry(req, res) {
       (ancienne !== null && valeur !== null && ancienne.getTime() !== valeur.getTime());
 
     const data = { expiresAt: valeur };
+    if (Object.prototype.hasOwnProperty.call(req.body, "customReminderText")) {
+      const text = typeof customReminderText === "string" ? customReminderText.trim() : "";
+      if (text.length > 3000) return res.status(400).json({ error: "Le message ne peut pas dépasser 3 000 caractères" });
+      data.customReminderText = text || null;
+      data.reminderSentAt = null;
+      data.reminderWhatsappSentAt = null;
+    }
     if (dateChangee) {
       data.reminderSentAt = null;
       data.reminderWhatsappSentAt = null;
@@ -3745,6 +3770,7 @@ module.exports = {
   updateCategoryOrder,
   updateServiceOrder,
   setOrderExpiry,
+  sendCustomOrderReminderNow,
   // Non appelée par aucune route HTTP : exportée uniquement pour être
   // exercée directement par le script de vérification de la tâche 4, seul
   // moyen d'éprouver la sûreté en concurrence de cette fonction (aucune
