@@ -2,28 +2,28 @@ import { Section, Text } from '@react-email/components';
 import { Layout } from './components/Layout.jsx';
 
 export function OTPEmail({ clientName, serviceName, otpCode }) {
- return (
- <Layout preview={`Code de vérification ${serviceName} : ${otpCode}`}>
- <Text style={h1}>Code de vérification </Text>
- <Text style={p}>Bonjour <strong>{clientName}</strong>,</Text>
- <Text style={p}>
- Voici votre code de vérification pour <strong>{serviceName}</strong> :
- </Text>
+  return (
+    <Layout preview={`Code de vérification ${serviceName} : ${otpCode}`}>
+      <Text style={h1}>Code de vérification </Text>
+      <Text style={p}>Bonjour <strong>{clientName}</strong>,</Text>
+      <Text style={p}>
+        Voici votre code de vérification pour <strong>{serviceName}</strong> :
+      </Text>
 
- <Section style={otpBox}>
- <Text style={otpText}>{otpCode}</Text>
- </Section>
+      <Section style={otpBox}>
+        <Text style={otpText}>{otpCode}</Text>
+      </Section>
 
- <Section style={warningBox}>
- <Text style={{ margin: '0', color: '#92400E', fontWeight: '600' }}>
- Ce code expire dans 10 minutes.
- </Text>
- <Text style={{ margin: '4px 0 0', color: '#92400E', fontSize: '13px' }}>
- Si vous n'avez pas demandé ce code, ignorez cet email.
- </Text>
- </Section>
- </Layout>
- );
+      <Section style={warningBox}>
+        <Text style={{ margin: '0', color: '#92400E', fontWeight: '600' }}>
+           Ce code expire dans 10 minutes.
+        </Text>
+        <Text style={{ margin: '4px 0 0', color: '#92400E', fontSize: '13px' }}>
+          Si vous n'avez pas demandé ce code, ignorez cet email.
+        </Text>
+      </Section>
+    </Layout>
+  );
 }
 
 const h1 = { fontSize: '24px', fontWeight: '700', color: '#1D1D1F', margin: '0 0 12px' };
@@ -34,11 +34,11 @@ const warningBox = { backgroundColor: '#FFFBEB', padding: '16px', borderRadius: 
 
 // Preview avec données d'exemple
 export default function Preview() {
- return (
- <OTPEmail
- clientName="Marie Adjovi"
- serviceName="Netflix"
- otpCode="482 931"
- />
- );
+  return (
+    <OTPEmail
+      clientName="Marie Adjovi"
+      serviceName="Netflix"
+      otpCode="482 931"
+    />
+  );
 }
