@@ -133,68 +133,54 @@ async function sendNewOrderToAdmin(order) {
         )
       : null;
 
-  const itemsList = order.items
-    .map((i) => {
-      const variantLine =
-        Array.isArray(i.variants) && i.variants.length
-          ? "\n    " + i.variants.map((v) => `${v.typeName} : ${v.value}`).join(" | ")
+  const itemsList = order.items.length
+    ? order.items.map((item) => {
+        const variants = Array.isArray(item.variants) && item.variants.length
+          ? "\n" + item.variants.map((variant) => `  - ${variant.typeName} : ${variant.value}`).join("\n")
           : "";
-      return `  • ${i.productName} ×${i.quantity} — ${i.totalPrice.toLocaleString("fr-FR")} FCFA${variantLine}`;
-    })
-    .join("\n");
+        return `- ${item.productName} ×${item.quantity} — ${item.totalPrice.toLocaleString("fr-FR")} FCFA${variants}`;
+      }).join("\n")
+    : "- Aucun article";
 
   const lines = [
     HEADER,
-    ``,
-    `🛎️ *NOUVELLE COMMANDE — ${order.reference}*`,
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-    ``,
-    `👤 *CLIENT*`,
-    `Nom : ${order.guestName}`,
-    `WhatsApp : ${order.guestWhatsapp}`,
-    order.guestEmail ? `Email : ${order.guestEmail}` : null,
-    `Contacter : ${waClientLink}`,
-    ``,
-    order.isGift
-      ? [
-          `🎁 *CADEAU POUR*`,
-          `Destinataire : ${order.giftName}`,
-          `WhatsApp : ${order.giftWhatsapp}`,
-          ``,
-        ].join("\n")
-      : null,
-    hasDelivery ? `📦 *LIVRAISON*` : `📦 *COMMANDE NUMÉRIQUE*`,
-    hasDelivery ? `Ville : ${order.city}` : null,
-    hasDelivery && order.neighborhood ? `Quartier : ${order.neighborhood}` : null,
-    hasDelivery ? `Créneau : ${order.deliverySlot || "Non précisé"}` : null,
-    hasDelivery && order.instructions ? `Instructions : ${order.instructions}` : null,
-    hasDelivery && mapsLink ? `GPS : ${mapsLink}` : null,
-    ``,
-    `🛒 *ARTICLES*`,
+    "",
+    gras(`NOUVELLE COMMANDE — ${order.reference}`),
+    "",
+    gras("CLIENT"),
+    champ("Nom", order.guestName),
+    champ("WhatsApp", order.guestWhatsapp),
+    champ("E-mail", order.guestEmail),
+    champ("Contacter", waClientLink),
+    "",
+    order.isGift ? [
+      gras("CADEAU"),
+      champ("Destinataire", order.giftName),
+      champ("WhatsApp destinataire", order.giftWhatsapp),
+      "",
+    ].join("\n") : null,
+    gras(hasDelivery ? "LIVRAISON" : "COMMANDE NUMÉRIQUE"),
+    hasDelivery ? champ("Ville", order.city) : null,
+    hasDelivery ? champ("Quartier", order.neighborhood) : null,
+    hasDelivery ? champ("Créneau", order.deliverySlot || "Non précisé") : null,
+    hasDelivery ? champ("Instructions", order.instructions) : null,
+    hasDelivery && mapsLink ? champ("Itinéraire", mapsLink) : null,
+    "",
+    gras("ARTICLES"),
     itemsList,
-    ``,
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-    order.discount > 0
-      ? `Réduction : -${order.discount.toLocaleString("fr-FR")} FCFA`
-      : null,
-    hasDelivery && order.deliveryFee > 0
-      ? `Livraison : ${order.deliveryFee.toLocaleString("fr-FR")} FCFA`
-      : null,
-    `💰 *TOTAL ENCAISSÉ : ${order.total.toLocaleString("fr-FR")} FCFA* ✅`,
-    ``,
-    hasDelivery
-      ? [
-          `━━━━━━━━━━━━━━━━━━━━━━━━`,
-          `⚠️ *ACTION REQUISE*`,
-          `Préparez et expédiez cette commande dès que possible.`,
-          `Mettez à jour le statut dans le panel admin une fois envoyée.`,
-        ].join("\n")
-      : null,
-    ``,
-    `👉 Panel admin : ${adminLink}`,
+    "",
+    order.discount > 0 ? champ("Réduction", `-${order.discount.toLocaleString("fr-FR")} FCFA`) : null,
+    hasDelivery && order.deliveryFee > 0 ? champ("Livraison", `${order.deliveryFee.toLocaleString("fr-FR")} FCFA`) : null,
+    gras(`TOTAL ENCAISSÉ : ${order.total.toLocaleString("fr-FR")} FCFA`),
+    hasDelivery ? "" : null,
+    hasDelivery ? gras("ACTION REQUISE") : null,
+    hasDelivery ? "Préparer la commande, puis mettre son statut à jour dans le panneau admin." : null,
+    "",
+    gras("PANEL ADMIN"),
+    adminLink,
   ];
 
-  return sendMessage(vendorPhone, lines.filter(Boolean).join("\n"));
+  return sendMessage(vendorPhone, assembler(lines));
 }
 
 // ── Confirmation commande → CLIENT ────────────────────────────────────────────
