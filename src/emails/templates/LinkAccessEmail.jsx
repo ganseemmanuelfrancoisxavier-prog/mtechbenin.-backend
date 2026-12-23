@@ -2,25 +2,25 @@ import { Section, Text, Button } from '@react-email/components';
 import { Layout } from './components/Layout.jsx';
 
 export function LinkAccessEmail({ clientName, serviceName, link }) {
- return (
- <Layout preview={`Votre accès ${serviceName} est prêt`}>
- <Text style={h1}>Votre accès est prêt</Text>
- <Text style={p}>Bonjour <strong>{clientName}</strong>,</Text>
- <Text style={p}>
- Votre accès à <strong>{serviceName}</strong> est maintenant disponible.
- Utilisez le bouton ci-dessous pour y accéder.
- </Text>
+  return (
+    <Layout preview={`Votre accès ${serviceName} est prêt`}>
+      <Text style={h1}>Votre accès est prêt</Text>
+      <Text style={p}>Bonjour <strong>{clientName}</strong>,</Text>
+      <Text style={p}>
+        Votre accès à <strong>{serviceName}</strong> est maintenant disponible.
+        Utilisez le bouton ci-dessous pour y accéder.
+      </Text>
 
- <Section style={{ textAlign: 'center', margin: '32px 0' }}>
- <Button href={link} style={cta}>Accéder maintenant</Button>
- </Section>
+      <Section style={{ textAlign: 'center', margin: '32px 0' }}>
+        <Button href={link} style={cta}>Accéder maintenant</Button>
+      </Section>
 
- <Text style={hint}>
- Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :
- </Text>
- <Text style={{ ...hint, wordBreak: 'break-all', color: '#6E6E73' }}>{link}</Text>
- </Layout>
- );
+      <Text style={hint}>
+        Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :
+      </Text>
+      <Text style={{ ...hint, wordBreak: 'break-all', color: '#6E6E73' }}>{link}</Text>
+    </Layout>
+  );
 }
 
 const h1 = { fontSize: '24px', fontWeight: '700', color: '#1D1D1F', margin: '0 0 12px' };
@@ -30,11 +30,11 @@ const cta = { backgroundColor: '#1D1D1F', color: '#ffffff', padding: '14px 36px'
 
 // Preview avec données d'exemple
 export default function Preview() {
- return (
- <LinkAccessEmail
- clientName="Jean Dupont"
- serviceName="Canva Pro"
- link="https://canva.com/invite/example-token-123"
- />
- );
+  return (
+    <LinkAccessEmail
+      clientName="Jean Dupont"
+      serviceName="Canva Pro"
+      link="https://canva.com/invite/example-token-123"
+    />
+  );
 }
