@@ -151,7 +151,8 @@ function renderOrderConfirm({ order }) {
 
   const body = `
     <p style="font-size:24px;font-weight:700;color:#1D1D1F;margin:0 0 12px;">Commande confirmée !</p>
-    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;">Bonjour <strong>${esc(order.guestName)}</strong>, votre commande <strong>${esc(order.reference)}</strong> a été confirmée.</p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;"><strong>Bonjour ${esc(order.guestName)}</strong></p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;"><strong>Nous avions bien reçu la confirmation de votre commande ${esc(order.reference)}</strong></p>
     <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;">Le paiement a été validé avec succès. Votre achat est finalisé !</p>
     ${giftSection}
     ${deliverySection}
