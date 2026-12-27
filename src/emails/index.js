@@ -174,6 +174,17 @@ function renderOrderConfirm({ order }) {
   return layout(`Commande ${order.reference} confirmée — paiement reçu`, body);
 }
 
+function renderReservationConfirm({ clientName, productName, depositAmount }) {
+  const safeAmount = fmt(depositAmount);
+  const body = `
+    <p style="font-size:24px;font-weight:700;color:#1D1D1F;margin:0 0 12px;"><strong>Réservation confirmée !</strong></p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;"><strong>Bonjour ${esc(clientName)}</strong></p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;"><strong>Nous avons reçu votre demande de confirmation pour ${esc(productName)}.</strong></p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;"><strong>Votre acompte de ${safeAmount} FCFA est confirmé et sera déduit du solde à payer à la livraison.</strong></p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;"><strong>Un livreur de notre équipe vous contactera pour la suite.</strong></p>`;
+  return layout(`Réservation confirmée — acompte reçu`, body);
+}
+
 // ─── Notification admin nouvelle commande ────────────────────────────────────
 function renderOrderAdmin({ order }) {
   const hasDelivery = !!order.city;
@@ -487,6 +498,7 @@ module.exports = {
   getFrontendUrl,
   renderAdminAlert,
   renderOrderConfirm,
+  renderReservationConfirm,
   renderOrderAdmin,
   renderSubCredentials,
   renderSubExpiryReminder,

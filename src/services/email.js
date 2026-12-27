@@ -108,6 +108,26 @@ async function sendOrderConfirmToClient({ order }) {
   });
 }
 
+async function sendReservationConfirmToClient({ order, reservation }) {
+  const to = order.guestEmail ? getRecipient(order.guestEmail) : null;
+  if (!to) {
+    logger.warn("Confirmation email de réservation ignorée : aucune adresse client", {
+      reservationRef: reservation.reference,
+    });
+    return false;
+  }
+  return envoyer({
+    to,
+    subject: `Réservation ${reservation.reference} confirmée — MTECHBENIN`,
+    html: emails.renderReservationConfirm({
+      clientName: order.guestName,
+      productName: reservation.productName,
+      depositAmount: reservation.depositAmount,
+    }),
+    contexte: `confirmation réservation ${reservation.reference}`,
+  });
+}
+
 async function sendOrderNotifToAdmin({ order }) {
   const adminEmail = process.env.ADMIN_EMAIL;
   if (!adminEmail) return false;
@@ -245,6 +265,7 @@ module.exports = {
   getFrom,
   sendAdminAlert,
   sendOrderConfirmToClient,
+  sendReservationConfirmToClient,
   sendOrderNotifToAdmin,
   sendAdminLinkIncident,
   sendSubscriptionCredentials,

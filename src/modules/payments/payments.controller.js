@@ -640,6 +640,13 @@ async function fedapayWebhook(req, res) {
           });
         }
       }
+      if (order.reservationPhase === "DEPOSIT" && reservation) {
+        const emailSent = await emailSvc.sendReservationConfirmToClient({ order, reservation });
+        logger.info("Confirmation email de réservation traitée", {
+          reservationId: reservation.id,
+          emailSent,
+        });
+      }
       logger.info("Paiement de réservation confirmé", { reservationId: order.reservationId, phase: order.reservationPhase, orderRef: order.reference });
       return;
     }
