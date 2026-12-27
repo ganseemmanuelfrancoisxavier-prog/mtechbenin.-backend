@@ -69,13 +69,13 @@ function layout(preview, body) {
           <p style="color:#ffffff;margin:0;font-size:20px;font-weight:bold;letter-spacing:2px;">MTECHBENIN</p>
         </td></tr>
         <!-- Content -->
-        <tr><td style="padding-top:24px;">${body}</td></tr>
+        <tr><td style="padding-top:24px;font-weight:700;">${body}</td></tr>
         <!-- Footer -->
         <tr><td style="margin-top:32px;border-top:1px solid #E5E7EB;padding-top:16px;text-align:center;">
-          <p style="color:#6E6E73;font-size:12px;margin:4px 0;">
+          <p style="color:#6E6E73;font-size:12px;font-weight:700;margin:4px 0;">
             Pour toute question, répondez à cet email ou contactez-nous sur WhatsApp.
           </p>
-          <p style="color:#6E6E73;font-size:12px;margin:4px 0;">MTECHBENIN — Le futur de la technologie commence ici</p>
+          <p style="color:#6E6E73;font-size:12px;font-weight:700;margin:4px 0;">MTECHBENIN — Le futur de la technologie commence ici</p>
         </td></tr>
       </table>
     </td></tr>
@@ -151,25 +151,24 @@ function renderOrderConfirm({ order }) {
 
   const body = `
     <p style="font-size:24px;font-weight:700;color:#1D1D1F;margin:0 0 12px;">Commande confirmée !</p>
-    <p style="font-size:15px;color:#3D3D3F;margin:6px 0;">Bonjour <strong>${esc(order.guestName)}</strong>,</p>
-    <p style="font-size:15px;color:#3D3D3F;margin:6px 0;">Votre commande <strong>${esc(order.reference)}</strong> a été confirmée et le paiement validé avec succès.</p>
-    <p style="font-size:15px;color:#3D3D3F;margin:6px 0;">Votre achat est finalisé !</p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;">Bonjour <strong>${esc(order.guestName)}</strong>, votre commande MTECH <strong>${esc(order.reference)}</strong> a été confirmée.</p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:6px 0;">Le paiement a été validé avec succès. Votre achat est finalisé !</p>
     ${giftSection}
     ${deliverySection}
     <div style="background:#F5F5F7;padding:16px;border-radius:12px;margin:16px 0;">
-      <p style="margin:0 0 8px;font-weight:600;color:#1D1D1F;font-size:14px;">Récapitulatif</p>
+      <p style="margin:0 0 8px;font-weight:700;color:#1D1D1F;font-size:14px;">Récapitulatif</p>
       ${discountLine}
       ${deliveryFeeLine}
       <p style="margin:8px 0 0;font-size:18px;font-weight:700;color:#1D1D1F;">Montant total réglé : ${fmt(order.total)} FCFA</p>
     </div>
     <div style="text-align:center;margin:28px 0;">
       <a href="${esc(frontendUrl)}/suivi/${esc(order.reference)}"
-         style="background:#1D1D1F;color:#ffffff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;display:inline-block;">
+         style="background:#1D1D1F;color:#ffffff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;display:inline-block;">
         Suivre ma commande →
       </a>
     </div>
-    <p style="font-size:15px;color:#3D3D3F;margin:18px 0 4px;">Nous vous remercions pour votre confiance.</p>
-    <p style="font-size:15px;color:#3D3D3F;margin:4px 0;">L’équipe MTECHBENIN</p>`;
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:18px 0 4px;">Nous vous remercions pour votre confiance.</p>
+    <p style="font-size:15px;font-weight:700;color:#3D3D3F;margin:4px 0;">L’équipe MTECHBENIN</p>`;
 
   return layout(`Commande ${order.reference} confirmée — paiement reçu`, body);
 }
