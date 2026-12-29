@@ -2,7 +2,7 @@ const logger = require("../utils/logger");
 const whatsapp = require("./whatsapp");
 const redis = require("./redis");
 const { ouvrirDemandes } = require("../modules/subscriptions/demandeCodeStore");
-const { motCleDemande, normaliserNumero } = require("../modules/subscriptions/demandeCode");
+const { motCleDemande, normaliserNumero, memeNumero } = require("../modules/subscriptions/demandeCode");
 
 // Le numéro de souscription peut être différent du WhatsApp qui demande le
 // code. On garde le JID d'origine pour y envoyer l'OTP après vérification de
@@ -71,7 +71,7 @@ async function traiterMessageEntrant({ adresse, numero, texte }) {
       [
         `Pour vérifier votre abonnement, envoyez nous le numéro utilisé lors de la souscription.`,
         `Exemple : +229 97 00 00 00`,
-        `Vous avez 5 minutes. Le numéro peut être différent de celui de ce WhatsApp.`,
+        `Utilisez le WhatsApp associé à votre abonnement. Vous avez 5 minutes.`,
       ].join("\n"),
     );
     return { traite: true, raison: "numero-demande" };
@@ -92,6 +92,17 @@ async function traiterMessageEntrant({ adresse, numero, texte }) {
       `Numéro non reconnu. Écrivez « code » pour recommencer et saisissez le numéro utilisé pour souscrire.`,
     );
     return { traite: true, raison: "numero-souscription-invalide" };
+  }
+
+  // Le numéro déclaré doit correspondre au numéro vérifié par WhatsApp.
+  // Un identifiant @lid seul ne permet pas de confirmer cette identité.
+  const numeroWhatsApp = /^(\d+)(?::\d+)?@s\.whatsapp\.net$/i.exec(String(numero || ""))?.[1];
+  if (!numeroWhatsApp || !memeNumero(numeroWhatsApp, numeroSouscription)) {
+    await whatsapp.sendMessageToJid(
+      adresse,
+      "Pour protéger votre abonnement, envoyez le numéro depuis le WhatsApp associé à votre souscription.",
+    );
+    return { traite: true, raison: "numero-expediteur-different" };
   }
 
   const { demandes, occupations, raison } = await ouvrirDemandes({
