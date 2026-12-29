@@ -498,11 +498,14 @@ async function initialiserWhatsApp() {
       version,
       auth: state,
       printQRInTerminal: false,
-      logger: require("pino")({ level: "warn" }, {
+      logger: require("pino")({ level: "info" }, {
         write(line) {
           try {
             const entry = JSON.parse(line);
             const message = String(entry.msg || "");
+            if (/offline preview received|handled \d+ offline messages/i.test(message)) {
+              logger.info("WhatsApp : synchronisation hors ligne signalée", { etape: /handled/i.test(message) ? "terminee" : "apercu" });
+            }
             if (/decrypt|bad mac|no session|invalid session/i.test(message)) {
               logger.warn("WhatsApp : erreur de déchiffrement signalée par Baileys");
             }
@@ -518,6 +521,8 @@ async function initialiserWhatsApp() {
     sock = activeSocket;
     const debutSession = Date.now();
     const messagesTraites = new Map();
+    let notificationsSynchronisees = false;
+    let attenteSynchronisation = null;
 
     activeSocket.ev.on("creds.update", async () => {
       await saveCreds();
@@ -525,7 +530,11 @@ async function initialiserWhatsApp() {
     });
 
     activeSocket.ev.on("connection.update", async (update) => {
-      const { connection, lastDisconnect, qr } = update;
+      const { connection, lastDisconnect, qr, receivedPendingNotifications } = update;
+      if (receivedPendingNotifications === true) {
+        notificationsSynchronisees = true;
+        clearTimeout(attenteSynchronisation);
+      }
 
       if (qr) {
         global.lastQR = qr;
@@ -549,6 +558,22 @@ async function initialiserWhatsApp() {
       }
 
       if (connection === "open") {
+        // Certaines sessions restent en attente de la fin de synchronisation
+        // alors que la connexion est ouverte. Libérer le tampon après délai.
+        if (!notificationsSynchronisees) {
+          attenteSynchronisation = setTimeout(() => {
+            if (sock !== activeSocket || !isReady || notificationsSynchronisees) return;
+            if (activeSocket.ev?.isBuffering?.()) {
+              try {
+                const libere = activeSocket.ev.flush();
+                logger.warn("WhatsApp : tampon initial libéré après attente", { libere });
+              } catch {
+                logger.warn("WhatsApp : libération du tampon impossible");
+              }
+            }
+          }, 35000);
+          attenteSynchronisation.unref?.();
+        }
         isReady = true;
         global.lastQR = null;
         _deconnecteDepuis = null;
@@ -578,6 +603,7 @@ async function initialiserWhatsApp() {
       }
 
       if (connection === "close") {
+        clearTimeout(attenteSynchronisation);
         // Une ancienne socket fermée après un reset ne doit pas lancer une
         // seconde boucle de reconnexion ni remplacer la socket courante.
         if (sock !== activeSocket) return;
