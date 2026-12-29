@@ -506,6 +506,9 @@ async function initialiserWhatsApp() {
             if (/offline preview received|handled \d+ offline messages/i.test(message)) {
               logger.info("WhatsApp : synchronisation hors ligne signalée", { etape: /handled/i.test(message) ? "terminee" : "apercu" });
             }
+            if (entry.level >= 50) {
+              logger.warn("WhatsApp : erreur interne Baileys signalée");
+            }
             if (/decrypt|bad mac|no session|invalid session/i.test(message)) {
               logger.warn("WhatsApp : erreur de déchiffrement signalée par Baileys");
             }
@@ -533,6 +536,7 @@ async function initialiserWhatsApp() {
       const { connection, lastDisconnect, qr, receivedPendingNotifications } = update;
       if (receivedPendingNotifications === true) {
         notificationsSynchronisees = true;
+        logger.info("WhatsApp : notifications initiales synchronisées");
         clearTimeout(attenteSynchronisation);
       }
 
@@ -563,6 +567,10 @@ async function initialiserWhatsApp() {
         if (!notificationsSynchronisees) {
           attenteSynchronisation = setTimeout(() => {
             if (sock !== activeSocket || !isReady || notificationsSynchronisees) return;
+            logger.warn("WhatsApp : synchronisation initiale toujours en attente", {
+              tamponActif: activeSocket.ev?.isBuffering?.() ?? null,
+              liberationDisponible: typeof activeSocket.ev?.flush === "function",
+            });
             if (activeSocket.ev?.isBuffering?.()) {
               try {
                 const libere = activeSocket.ev.flush();
