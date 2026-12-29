@@ -74,7 +74,10 @@ function mettreEnGras(texte) {
       const fin = morceau.match(/\s*$/)[0];
       return debut + "*" + morceau.trim() + "*" + fin;
     }).join("");
-  }).join("\n");
+  }).join("\n").replace(
+    /(\*[^\n*]+) (\+229 60 50 63 20)\*/g,
+    "$1* $2"
+  );
 }
 
 module.exports = { gras, champ, assembler, mettreEnGras, SIGNATURE, ENTETE };
