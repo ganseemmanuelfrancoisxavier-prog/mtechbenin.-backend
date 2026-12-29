@@ -20,7 +20,7 @@ const {
 // Une demande déjà ouverte sur la même occupation est REMPLACÉE, pas doublée :
 // redemander parce qu'on n'a rien reçu ne doit pas empiler des fenêtres qui
 // se disputeraient le prochain code.
-async function ouvrirDemandes({ numero, canal, demandeurJid = null }) {
+async function ouvrirDemandes({ numero, canal, demandeurJid = null, serviceSlug = null }) {
   const normalise = normaliserNumero(numero);
   if (!normalise) return { demandes: [], occupations: [], raison: "numero-invalide" };
 
@@ -31,7 +31,17 @@ async function ouvrirDemandes({ numero, canal, demandeurJid = null }) {
   // charge les occupations actives et on compare en mémoire — leur nombre se
   // compte en dizaines, jamais en milliers.
   const actives = await prisma.profileOccupancy.findMany({
-    where: filtreActive(maintenant),
+    where: {
+      ...filtreActive(maintenant),
+      ...(serviceSlug ? {
+        startedAt: { lte: maintenant },
+        order: {
+          status: "CONFIRMED",
+          service: { slug: serviceSlug },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: maintenant } }],
+        },
+      } : {}),
+    },
     include: {
       profile: { select: { id: true, profile: true, accountId: true } },
     },

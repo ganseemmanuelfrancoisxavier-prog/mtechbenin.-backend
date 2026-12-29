@@ -109,6 +109,7 @@ async function traiterMessageEntrant({ adresse, numero, texte }) {
     numero: numeroSouscription,
     canal: "whatsapp",
     demandeurJid: adresse,
+    serviceSlug: "netflix",
   });
 
   if (raison === "numero-invalide") {
