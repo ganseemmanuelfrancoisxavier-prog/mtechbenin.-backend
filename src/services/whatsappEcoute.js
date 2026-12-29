@@ -57,7 +57,7 @@ async function traiterMessageEntrant({ adresse, numero, texte }) {
   if (/[?？]/u.test(String(texte || ""))) {
     await whatsapp.sendMessageToJid(
       adresse,
-      "Pour toute question, demande d’explication ou pour découvrir nos contenus, contactez directement notre numéro principal : +229 60 50 63 20.",
+      "Pour toute question, demande d’explication ou pour découvrir nos contenus, contactez directement notre numéro principal : +229 60 50 63 20",
     );
     return { traite: true, raison: "question-redirigee" };
   }
