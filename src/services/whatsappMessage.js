@@ -92,7 +92,33 @@ function messageTropAncien(brut, maintenant = Date.now(), tolerance = TOLERANCE_
   return maintenant - ms > tolerance;
 }
 
+// WhatsApp peut encapsuler un texte dans une enveloppe éphémère.
+function texteMessageEntrant(message) {
+  let contenu = message;
+  for (let i = 0; i < 5 && contenu; i += 1) {
+    const interne = contenu.ephemeralMessage?.message ||
+      contenu.viewOnceMessage?.message ||
+      contenu.viewOnceMessageV2?.message ||
+      contenu.viewOnceMessageV2Extension?.message ||
+      contenu.documentWithCaptionMessage?.message;
+    if (!interne) break;
+    contenu = interne;
+  }
+  return contenu?.conversation || contenu?.extendedTextMessage?.text ||
+    contenu?.imageMessage?.caption || contenu?.videoMessage?.caption || "";
+}
+
+// Les ajouts peuvent contenir un message récent ou un historique rejoué.
+// Seuls ceux horodatés depuis l'ouverture de cette session sont admissibles.
+function ajoutRecent(brut, debutSession, maintenant = Date.now()) {
+  const date = horodatageMs(brut);
+  return date !== null && date >= Math.floor(debutSession / 1000) * 1000 &&
+    date <= maintenant + 5000 && maintenant - date <= 60000;
+}
+
 module.exports = {
+  texteMessageEntrant,
+  ajoutRecent,
   extraireAdressage,
   horodatageMs,
   messageTropAncien,

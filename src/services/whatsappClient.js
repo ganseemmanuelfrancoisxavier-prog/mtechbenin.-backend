@@ -11,6 +11,8 @@ const prisma = require("./prisma");
 const {
   extraireAdressage,
   messageTropAncien,
+  texteMessageEntrant,
+  ajoutRecent,
 } = require("./whatsappMessage");
 const {
   fichiersElaguables,
@@ -504,6 +506,8 @@ async function initialiserWhatsApp() {
       markOnlineOnConnect: true,
     });
     sock = activeSocket;
+    const debutSession = Date.now();
+    const messagesTraites = new Map();
 
     activeSocket.ev.on("creds.update", async () => {
       await saveCreds();
@@ -641,7 +645,7 @@ async function initialiserWhatsApp() {
         });
       }
 
-      if (type !== "notify" || !gestionnaireMessages) {
+      if (!["notify", "append"].includes(type) || !gestionnaireMessages || sock !== activeSocket) {
         return;
       }
 
@@ -688,18 +692,33 @@ async function initialiserWhatsApp() {
             continue;
           }
 
-          const texte =
-            msg.message?.conversation ||
-            msg.message?.extendedTextMessage?.text ||
-            "";
+          if (type === "append" && (!msg.key?.id || !ajoutRecent(msg.messageTimestamp, debutSession))) continue;
 
+          const texte = texteMessageEntrant(msg.message);
           if (!texte) continue;
 
-          await gestionnaireMessages({
-            adresse: adressage.adresse,
-            numero: adressage.numero,
-            texte,
-          });
+          const cle = msg.key?.id ? jidBrut + ":" + msg.key.id : null;
+          const maintenant = Date.now();
+          for (const [id, date] of messagesTraites) {
+            if (maintenant - date > 300000) messagesTraites.delete(id);
+          }
+          if (cle && messagesTraites.has(cle)) continue;
+          if (cle) {
+            if (messagesTraites.size >= 5000) messagesTraites.delete(messagesTraites.keys().next().value);
+            messagesTraites.set(cle, maintenant);
+          }
+
+          try {
+            const resultat = await gestionnaireMessages({
+              adresse: adressage.adresse,
+              numero: adressage.numero,
+              texte,
+            });
+            logger.info("Message WhatsApp traité", { raison: resultat?.raison || "sans-reponse", type });
+          } catch (err) {
+            if (cle) messagesTraites.delete(cle);
+            throw err;
+          }
         } catch (err) {
           logger.warn(
             "Erreur traitement message entrant",
