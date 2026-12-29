@@ -106,7 +106,7 @@ async function traiterMessageEntrant({ adresse, numero, texte }) {
   }
 
   const { demandes, occupations, raison } = await ouvrirDemandes({
-    numero: numeroSouscription,
+    numero: numeroWhatsApp,
     canal: "whatsapp",
     demandeurJid: adresse,
     serviceSlug: "netflix",
