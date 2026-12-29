@@ -682,7 +682,21 @@ async function initialiserWhatsApp() {
             continue;
           }
 
-          const adressage = extraireAdressage(msg.key);
+          let adressage = extraireAdressage(msg.key);
+          if (!adressage && jidBrut.endsWith("@lid")) {
+            let numero = null;
+            try {
+              const pn = await activeSocket.signalRepository?.lidMapping?.getPNForLID?.(jidBrut);
+              if (typeof pn === "string") {
+                numero = /^\d{8,15}$/.test(pn) ? pn + "@s.whatsapp.net" : pn;
+              }
+            } catch {
+              logger.warn("Correspondance du numéro WhatsApp indisponible");
+            }
+            // Les réponses générales restent possibles avec le JID masqué.
+            // La demande de code exige toujours un numéro vérifié.
+            adressage = { adresse: jidBrut, numero };
+          }
 
           if (!adressage) {
             logger.warn(
@@ -697,7 +711,7 @@ async function initialiserWhatsApp() {
           const texte = texteMessageEntrant(msg.message);
           if (!texte) continue;
 
-          const cle = msg.key?.id ? jidBrut + ":" + msg.key.id : null;
+          const cle = msg.key?.id || null;
           const maintenant = Date.now();
           for (const [id, date] of messagesTraites) {
             if (maintenant - date > 300000) messagesTraites.delete(id);
