@@ -498,7 +498,17 @@ async function initialiserWhatsApp() {
       version,
       auth: state,
       printQRInTerminal: false,
-      logger: require("pino")({ level: "silent" }),
+      logger: require("pino")({ level: "warn" }, {
+        write(line) {
+          try {
+            const entry = JSON.parse(line);
+            const message = String(entry.msg || "");
+            if (/decrypt|bad mac|no session|invalid session/i.test(message)) {
+              logger.warn("WhatsApp : erreur de déchiffrement signalée par Baileys");
+            }
+          } catch {}
+        },
+      }),
       browser: ["MTECHBENIN", "Chrome", "1.0.0"],
       connectTimeoutMs: 60_000,
       retryRequestDelayMs: 2_000,
@@ -559,7 +569,11 @@ async function initialiserWhatsApp() {
           _minuteurRearmement.unref();
         }
 
-        logger.info("WhatsApp connecté et prêt !");
+        const identifiantLie = String(state.creds?.me?.id || activeSocket.user?.id || "");
+        const numeroLie = /^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(identifiantLie)?.[1];
+        logger.info("WhatsApp connecté et prêt !", {
+          terminaisonNumeroLie: numeroLie ? numeroLie.slice(-4) : "indisponible",
+        });
         await saveSessionToDb();
       }
 
@@ -632,7 +646,7 @@ async function initialiserWhatsApp() {
         const jid = msg.key?.remoteJid;
         return jid && !jid.endsWith("@g.us");
       });
-      if (directs.length > 0) {
+      if (messages.length > 0) {
         logger.info("Événement WhatsApp reçu", {
           type: type || "absent",
           messages: messages.length,
