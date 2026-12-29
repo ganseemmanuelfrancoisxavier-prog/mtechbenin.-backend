@@ -64,4 +64,17 @@ function assembler(lignes) {
 const SIGNATURE = "*L'équipe MTECHBENIN*";
 const ENTETE = "*MTECHBENIN*";
 
-module.exports = { gras, champ, assembler, SIGNATURE, ENTETE };
+// Applique le gras à chaque ligne en conservant les passages déjà formatés.
+function mettreEnGras(texte) {
+  return String(texte).split("\n").map((ligne) => {
+    const morceaux = ligne.split(/(\*[^\s*](?:[^*\n]*?[^\s*])?\*)/g);
+    return morceaux.map((morceau, index) => {
+      if (index % 2 || !morceau.trim()) return morceau;
+      const debut = morceau.match(/^\s*/)[0];
+      const fin = morceau.match(/\s*$/)[0];
+      return debut + "*" + morceau.trim() + "*" + fin;
+    }).join("");
+  }).join("\n");
+}
+
+module.exports = { gras, champ, assembler, mettreEnGras, SIGNATURE, ENTETE };

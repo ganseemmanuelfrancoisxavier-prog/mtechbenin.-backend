@@ -9,6 +9,7 @@ const {
   gras,
   champ,
   assembler,
+  mettreEnGras,
   SIGNATURE,
   ENTETE,
 } = require("./whatsappFormat");
@@ -40,7 +41,9 @@ async function sendMessageToJid(jid, message, messageOptions = {}) {
         return false;
       }
 
-      await sock.sendMessage(jid, { text: message, ...messageOptions });
+      const contenu = { text: message, ...messageOptions };
+      if (typeof contenu.text === "string") contenu.text = mettreEnGras(contenu.text);
+      await sock.sendMessage(jid, contenu);
       logger.info(` WhatsApp envoyé à ${jid}`);
       return true;
     } catch (err) {
@@ -96,7 +99,10 @@ async function sendPhotoWithCaption(phone, imageUrl, caption) {
     try {
       const sock = getClient();
       if (!sock || !isConnected()) return false;
-      await sock.sendMessage(jid, { image: { url: parsed.toString() }, caption });
+      await sock.sendMessage(jid, {
+        image: { url: parsed.toString() },
+        caption: typeof caption === "string" ? mettreEnGras(caption) : caption,
+      });
       logger.info(` WhatsApp avec photo envoyé à ${jid}`);
       return true;
     } catch (err) {
